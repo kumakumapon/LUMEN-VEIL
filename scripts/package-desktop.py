@@ -32,7 +32,7 @@ for f in src.glob('*.cjs'):shutil.copy(f,app)
 shutil.copy(root/'portable/Lumen-Veil.html',app)
 shutil.copy(root/'docs/AIRMAIL.md',target)
 shutil.copy(root/'LICENSE',target/'LICENSE-game.txt')
-manifest=dict(name='lumen-veil',productName='Lumen Veil',version='0.4.0',main='main.cjs')
+manifest=dict(name='lumen-veil',productName='Lumen Veil',version='0.5.0',main='main.cjs')
 if args.steam_id:
     if not 1<=args.steam_id<2**32:raise ValueError('Invalid Steam app ID')
     manifest['steamAppId']=args.steam_id

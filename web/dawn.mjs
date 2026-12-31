@@ -1,3 +1,6 @@
+import {roam} from './roam.mjs';
+import {freshDistrict,companionLine} from './districts.mjs';
+import {perform,warmPoses} from './choreography.mjs';
 import {episodes,cast,intent,replayBattle,strike,tactics,dials,traits} from './dawn-model.mjs';
 import {setDialoguePortrait} from './dialogue-art.mjs';
 import {assetUrl} from './asset-url.mjs';
@@ -8,7 +11,10 @@ const cue=name=>window.dispatchEvent(new CustomEvent('lv:sfx',{detail:{name}}));
 export function chapterName(i){return i<4?'第二章　海の底の明日':'第三章　最後の鐘番';}
 
 export function journey({root,log,save,close,button,count,music,first,warning}){
+  warmPoses();
   const story=log.dawn;
+  story.towns??=[freshDistrict(),freshDistrict()];
+  const rewards=()=>story.towns.reduce((n,t)=>n+t.tasks.length,0);
   const carry={...log.legacy,ending:log.ending,bottles:count()};
   const last=()=>story.legs.at(-1);
   const result=()=>replayBattle(story.legs.length-1,last(),{...carry,hard:story.hard});
@@ -34,9 +40,10 @@ export function journey({root,log,save,close,button,count,music,first,warning}){
       carry.promise==='harbor'?'港の灯には、いまもミラの名前が残っていた。そこに今度は本人が、油を足しに来た。':'ミラは背伸びをして、ノエルの頭に手を置いた。「靴、脱いでみて」';
     const choice=story.answer?'鐘を砕いた。音の欠片を小舟に積み、一軒ずつ配って歩く。翌朝は、町じゅうの台所が一斉に鳴った。':
       '鐘の綱を港まで延ばした。明日からは、早く目を覚ました人が引くことにした。最初の朝、誰も起きずに昼になった。';
+    const epilogue=rewards()===6?'\n港に、真鍮の羽根をつけた郵便船が着いた。ユイと弟が手を振る。切手を貼ったあの手紙には、たった一行。「家の鍵は開けてあるよ」':'';
     const extra=carry.bottles===5?'\n五つの瓶に、六つ目が並ぶ。今度は二人の笑い声が入っている。':'';
     const turns=story.legs.reduce((n,l)=>n+l.path.length,0);
-    page(story.answer?'小さな鐘の町':'朝寝坊の港','ノエル',choice+'\n'+arrived+extra+
+    page(story.answer?'小さな鐘の町':'朝寝坊の港','ノエル',choice+'\n'+arrived+extra+epilogue+
       '\n\n完　✦　'+turns+' 手　／　守った記憶 '+homes+'　／　音の瓶 '+carry.bottles,
       [['旅の足跡を読む',record],['残響戦に挑む',()=>restart(true)],['第二章から再び',()=>restart(false)],['第一章の結末へ',first]],'hope');
   }
@@ -44,8 +51,13 @@ export function journey({root,log,save,close,button,count,music,first,warning}){
     page('旅の足跡','セナ',story.legs.map((l,i)=>episodes[i].place+'　'+(l.pick?episodes[i].rush:episodes[i].care)+'　'+l.path.length+'手').join('\n'),[['結末へ',ending]]);
   }
   function restart(hard){
-    page(hard?'残響戦':'もう一度、海へ','リッツ',(hard?'敵の耐久が38増え、仲間の耐久が12減るよ。\n':'')+'第二章以降の記録を置き換えるよ。今の結末を残すなら旅の保管庫に記録してね。',
+    page(hard?'残響戦':'もう一度、海へ','リッツ',(hard?'敵の耐久が38増え、仲間の耐久が12減るよ。\n':'')+'第二章以降の物語をやり直すよ。街の発見と依頼報酬は残るよ。今の結末を残すなら旅の保管庫に記録してね。',
       [['やめる',ending],['新しく始める',()=>{Object.assign(story,{legs:[],answer:null,hard,locks:['','']});save();resume();}]]);
+  }
+  function explore(i){
+    scene(i);
+    const chapter=i<4?0:1;
+    roam({root,chapter,comment:companionLine(story.legs),d:story.towns[chapter],save,close,advance:()=>prepare(i),button,place:episodes[i].place,warning});
   }
   function prepare(i){
     scene(i);
@@ -53,9 +65,9 @@ export function journey({root,log,save,close,button,count,music,first,warning}){
     const intro=i===0?(log.ending?'海底の鐘に導かれ、船は硝子の街に着いた。':'東の窓からミラが投げた鍵で、水門が開いた。')+'\n':'';
     const gift=i===0?'\n音の瓶で耐久 ＋'+carry.bottles+'　装備で威力 ＋'+carry.blades+(carry.chart?'　星図で共鳴 ＋1':'')+(carry.promise==='letter'?'　手紙で共鳴 ＋1':carry.promise==='harbor'?'　港の灯で耐久 ＋4':''):'';
     const previous=i&& !last().pick?'\n'+['','修理した潜水帽で子供が水門をくぐった。','パンをもらった少女が道案内を買って出た。','港から避難船が届いた。','家々の窓に灯が戻った。','船団が背後の橋を支えている。','二本の傷の下に、新しい日付があった。','港から一人ずつ返事が聞こえる。'][i]:'';
-    const choose=pick=>{story.legs.push({pick,path:''});save();battle();};
-    page('0'+(i%4+1)+'　'+e.place,e.speaker,intro+e.text+previous+gift,
-      [[e.care+'　耐久 ＋12',()=>choose(0)],[e.rush+'　威力 ＋3',()=>choose(1)],['戦い方',()=>help(()=>prepare(i))]],i%4===3?'tense':'calm');
+    const choose=pick=>{story.legs.push({pick,path:'',support:rewards()});save();battle();};
+    page('0'+(i%4+1)+'　'+e.place,e.speaker,intro+e.text+previous+gift+(rewards()?'\n街の助力　耐久 ＋'+(rewards()*3):''),
+      [[e.care+'　耐久 ＋12',()=>choose(0)],[e.rush+'　威力 ＋3',()=>choose(1)],['街を歩く',()=>explore(i)],['戦い方',()=>help(()=>prepare(i))]],i%4===3?'tense':'calm');
   }
   function help(back){
     page('三人で繋ぐ一手','セナ','同じ人は連続で動けません。一手ごとに敵が反撃します。\n硬化にはリッツ。鐘撃の前はセナで守るか、敵の装甲を削り切って反撃を止めましょう。BREAK の次の一撃は威力が倍です。\n共鳴が3になると残響で必ず BREAK。60手で時間切れです。戦闘ごとに全回復します。',[['戻る',back]]);
@@ -86,8 +98,8 @@ export function journey({root,log,save,close,button,count,music,first,warning}){
       const answer=v=>{story.answer=v;save();cue('victory');ending();};
       page('明日をどうする？','セナ','ミラの手から綱がほどけた。鐘の中は空っぽだ。下の町から、朝を待つ声が聞こえる。\nノエル、最後に一つだけ、選んで。',[['みんなで鐘を鳴らす',()=>answer(0)],['鐘を小さく砕く',()=>answer(1)]],'hope');
     }else if(n===4){
-      page('第二章　終','リッツ','水門が開き、昨日までの海が空へ降った。雨の向こうに浮かぶのは、十二年前の港。その一番高い屋根に、ミラがいる。',[['第三章　最後の鐘番へ',()=>prepare(n)]],'hope');
-    }else prepare(n);
+      page('第二章　終','リッツ','水門が開き、昨日までの海が空へ降った。雨の向こうに浮かぶのは、十二年前の港。その一番高い屋根に、ミラがいる。',[['第三章　最後の鐘番へ',()=>explore(n)]],'hope');
+    }else explore(n);
   }
   function battle(){
     let s=result();
@@ -143,34 +155,31 @@ export function journey({root,log,save,close,button,count,music,first,warning}){
     function act(i){
       const next=strike(s,i);if(!next)return;
       s=next;last().path=s.path;save();
-      cue(!s.foe?'victory':!s.hp?'fail':s.stun?'break':['attack','guard','arts','echo'][i]);
-      if(s.taken){
-        const stage=q('.duel');
-        setTimeout(()=>{if(stage.isConnected)cue('impact');},175);
-      }
-      q('.burst').textContent=(s.stun?'BREAK  ':'')+s.dealt;
-      if(!document.body.classList.contains('reduce-motion')&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
-        const animate=(node,frames,duration)=>{node.getAnimations().forEach(a=>a.cancel());node.animate(frames,{duration,easing:'ease-out'});};
-        const stage=q('.duel');
-        const fx=(kind,frames,ms,delay=0)=>{
-          const sprite=document.createElement('i');
-          sprite.className='duel-fx '+kind;stage.append(sprite);
-          const anim=sprite.animate(frames,{duration:ms,delay,easing:'ease-out',fill:'both'});
-          anim.onfinish=()=>sprite.remove();
-        };
-        if(i===1||i===3){
-          for(const offset of [0,100])fx(i===1?'shield':'wave',[
-            {scale:'.25',opacity:0},{opacity:1,offset:.2},{scale:'1.25',opacity:0}],490,offset);
+      const stage=q('.duel'),bounds=stage.getBoundingClientRect();
+      const command=['attack','guard','arts','echo'][i];
+      const actors=hero.flatMap((name,id)=>{
+        if(i!==3&&id!==i)return [];
+        const node=q('.a'+id),box=node.getBoundingClientRect();
+        return [{id,x:box.left-bounds.left+box.width/2,y:box.bottom-bounds.top,
+          h:Math.min(box.height,box.width*1.65),
+          hide:()=>{node.style.visibility='hidden';return ()=>node.style.visibility='';}}];
+      });
+      const hit=s;
+      cue(command);
+      perform(stage,actors,command,hit.taken?[68,82]:[],()=>{
+        cue(!hit.foe?'victory':!hit.hp?'fail':hit.stun?'break':'impact');
+        const label=q('.burst');
+        label.textContent=(hit.stun?'BREAK  ':'')+hit.dealt;
+        if(document.body.classList.contains('reduce-motion')||matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+        label.animate([{opacity:1,translate:'0 12px'},{opacity:1,offset:.65},{opacity:0,translate:'0 -40px'}],650);
+        const enemy=q('.adversary');
+        const motion=hit.foe?[{filter:'brightness(2)',translate:'-6% 0'},{translate:'0 0'}, {translate:hit.taken?'15% 0':'0 0'},{translate:'0 0'}]:
+          [{filter:'brightness(1.7)'},{opacity:0,filter:'brightness(2) blur(8px)',translate:'0 -18%'}];
+        enemy.animate(motion,{duration:hit.foe?390:630,fill:'forwards'});
+        if(hit.taken)for(const actor of stage.querySelectorAll('.ally')){
+          actor.animate([{translate:'0 0'},{translate:'9% 0',filter:'brightness(1.4) sepia(1)'},{translate:'0 0'}],{delay:166,duration:235});
         }
-        if(i!==1)for(let n=0;n<(i===3?3:1);n++){
-          const angle=i===2?80:n%2?32:-32;
-          fx('slash',[{rotate:angle+'deg',scale:'0 1'},{opacity:1,scale:'1 .9',offset:.38},{rotate:angle+'deg',scale:'1.2 0',opacity:0}],330,n*80);
-        }
-        if(s.taken)fx('retort',[{opacity:0,translate:'-70% 0'},{opacity:1,offset:.4},{translate:'20% 0',opacity:0}],320,150);
-        animate(q('.burst'),[{opacity:1,translate:'0 12px'},{opacity:1,offset:.65},{opacity:0,translate:'0 -40px'}],650);
-        animate(q('.adversary'),[{filter:'brightness(2.3)',translate:'-6% 0'},{filter:'brightness(1)',translate:'0 0'}],350);
-        for(const a of root.querySelectorAll(i===3?'.ally':'.a'+i))animate(a,[{translate:'0 0'},{translate:'-28% 0',filter:'brightness(1.45)'},{translate:'0 0'}],320);
-      }
+      });
       if(!s.foe)music(2);
       paint(moves[i]+'　'+s.dealt+' ダメージ　'+(s.stun?'BREAK！ 反撃阻止':s.heal?'敵が回復 ＋'+s.heal:s.taken?'被弾 −'+s.taken+(s.drained?'　共鳴消失':''):'無傷'));
     }
@@ -179,7 +188,7 @@ export function journey({root,log,save,close,button,count,music,first,warning}){
   function resume(){
     scene(Math.max(0,story.legs.length-1));
     if(story.answer!==null)ending();
-    else if(!story.legs.length)prepare(0);
+    else if(!story.legs.length)explore(0);
     else if(!result().foe)victory();
     else battle();
   }

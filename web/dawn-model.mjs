@@ -1,3 +1,4 @@
+import {parseDistrict} from './districts.mjs';
 // Only choices and commands are persisted. Health, initiative and victories
 // are replayed from this immutable departure snapshot on import.
 export const episodes=[
@@ -46,7 +47,7 @@ export function cleanLegacy({promise,chart,blades}){
   return {promise,chart,blades};
 }
 export function startBattle(i,pick,carry){
-  const max=(carry.hard?33:45)+carry.bottles+(pick?0:12)+(carry.promise==='harbor'?4:0);
+  const max=(carry.hard?33:45)+(carry.support??0)*3+carry.bottles+(pick?0:12)+(carry.promise==='harbor'?4:0);
   return {i,pick,max,hp:max,foe:episodes[i].hp+(carry.hard?38:0),limit:episodes[i].hp+(carry.hard?38:0),armor:i===5?6:4,charge:(carry.chart?1:0)+carry.ending+(carry.promise==='letter'?1:0),
     bonus:carry.blades+(pick?3:0),turn:0,last:-1,stun:false,path:''};
 }
@@ -78,14 +79,14 @@ export function strike(s,id){
 }
 export function replayBattle(i,leg,carry){
   if(![0,1].includes(leg.pick)||typeof leg.path!=='string'||!/^[0-3]{0,60}$/.test(leg.path))throw Error('戦闘記録が不正です');
-  let s=startBattle(i,leg.pick,carry);
+  let s=startBattle(i,leg.pick,{...carry,support:leg.support??0});
   for(const d of leg.path){
     s=strike(s,+d);
     if(!s)throw Error('戦闘を再現できません');
   }
   return s;
 }
-export function parseDawn({legs,answer,hard,locks},carry){
+export function parseDawn({legs,answer,hard,locks,towns},carry){
   if(!Array.isArray(legs)||legs.length>episodes.length||![null,0,1].includes(answer)||typeof hard!=='boolean')throw Error('鐘楼の記録が不正です');
   if(answer!==null&&legs.length!==episodes.length)throw Error('未到達の終章です');
   if(!Array.isArray(locks)||locks.length!==2)throw Error('水門の記録が不正です');
@@ -93,9 +94,13 @@ export function parseDawn({legs,answer,hard,locks},carry){
     const closed=dials(i,path).some(Boolean);
     if((legs.length>2+4*i&&closed)||(path&&legs.length<2+4*i))throw Error('解錠記録が不正です');
   });
-  return {hard,answer,locks,legs:legs.map(({pick,path},i)=>{
-    const s=replayBattle(i,{pick,path},{...carry,hard});
+  if(towns!==undefined&&(!Array.isArray(towns)||towns.length!==2))throw Error('散策記録が不正です');
+  const maps=towns?.map(parseDistrict);
+  const bonuses=maps?.reduce((sum,m)=>sum+m.tasks.length,0)??0;
+  return {hard,answer,locks,...(maps?{towns:maps}:{}),legs:legs.map(({pick,path,support},i)=>{
+    if(support!==undefined&&(!Number.isInteger(support)||support<0||support>bonuses))throw Error('依頼報酬が不正です');
+    const s=replayBattle(i,{pick,path,support},{...carry,hard});
     if((i<legs.length-1||answer!==null||(i===1&&locks[0])||(i===5&&locks[1]))&&s.foe)throw Error('未勝利の戦闘です');
-    return {pick,path};
+    return support===undefined?{pick,path}:{pick,path,support};
   })};
 }

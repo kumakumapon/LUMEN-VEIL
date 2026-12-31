@@ -57,6 +57,7 @@ else {
         localStorage.setItem('lv-tide',JSON.stringify({ending:0,legs:['111122333122','000001122110','33011000000233033','330011411000011','1411141000033333040111111'].map((path,i)=>({path,g:+!!i}))}));
         document.querySelector('#title-tide').click();
         document.querySelector('#tide article button').click();
+        document.querySelector('.to-story').click();
         document.querySelector('.answers button').click();
         await wait(()=>document.querySelector('.adversary')?.naturalWidth>0);
         document.querySelector('.moves button').click();

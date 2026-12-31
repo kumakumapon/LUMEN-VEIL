@@ -41,11 +41,23 @@ export function journey({root,log,save,close,button,count,music,first,warning}){
     const choice=story.answer?'鐘を砕いた。音の欠片を小舟に積み、一軒ずつ配って歩く。翌朝は、町じゅうの台所が一斉に鳴った。':
       '鐘の綱を港まで延ばした。明日からは、早く目を覚ました人が引くことにした。最初の朝、誰も起きずに昼になった。';
     const epilogue=rewards()===6?'\n港に、真鍮の羽根をつけた郵便船が着いた。ユイと弟が手を振る。切手を貼ったあの手紙には、たった一行。「家の鍵は開けてあるよ」':'';
+    const letters=story.towns.map((d,i)=>d.delivery===null?'':'\n'+[
+      ['港の沖で子鯨が跳ねた。ナギのパンを半分、ちゃんと親に残していた。','観測室から朝食の招待状が届いた。「今度は私たちが焼く番です」'],
+      ['連絡船の花束が、港の家の窓を一つずつ飾った。','雨の日。新しい屋根に、姉妹の笑い声が響いた。']
+    ][i][d.delivery]).join('');
     const extra=carry.bottles===5?'\n五つの瓶に、六つ目が並ぶ。今度は二人の笑い声が入っている。':'';
     const turns=story.legs.reduce((n,l)=>n+l.path.length,0);
-    page(story.answer?'小さな鐘の町':'朝寝坊の港','ノエル',choice+'\n'+arrived+extra+epilogue+
+    page(story.answer?'小さな鐘の町':'朝寝坊の港','ノエル',choice+'\n'+arrived+extra+epilogue+letters+
       '\n\n完　✦　'+turns+' 手　／　守った記憶 '+homes+'　／　音の瓶 '+carry.bottles,
-      [['旅の足跡を読む',record],['残響戦に挑む',()=>restart(true)],['第二章から再び',()=>restart(false)],['第一章の結末へ',first]],'hope');
+      [['旅の足跡を読む',record],['残響戦に挑む',()=>restart(true)],['第二章から再び',()=>restart(false)],['第一章の結末へ',first],['街を再訪する',revisit]],'hope');
+  }
+  function revisit(){
+    page('帰港後の散策','リッツ','気になる場所をもう一度歩こう。依頼を終えたら、港への便りも読み返してみて。',[
+      ...story.towns.map((d,chapter)=>[(chapter?'鐘楼の街':'硝子の街')+'　発見 '+d.seen.length+'/24',()=>{
+        scene(chapter*4);
+        const back=()=>{scene(7);ending();};
+        roam({root,chapter,d,save,close:back,advance:back,button,place:'帰港後',warning});
+      }]),['結末へ',ending]]);
   }
   function record(){
     page('旅の足跡','セナ',story.legs.map((l,i)=>episodes[i].place+'　'+(l.pick?episodes[i].rush:episodes[i].care)+'　'+l.path.length+'手').join('\n'),[['結末へ',ending]]);

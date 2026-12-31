@@ -68,7 +68,7 @@ jobs:
         run: python tests/tide.py
       - name: Finish the submerged city and bell tower on both difficulties
         run: python tests/dawn.py
-      - name: Walk both cities and deliver the letters
+      - name: Walk eight districts and finish both deliveries
         run: python tests/roam.py
       - name: Upload browser screenshots
         if: always()

@@ -1,5 +1,5 @@
 import {perform,stopAction,warmPoses} from '../web/choreography.mjs';
-import {walkingSheet,crew,frames,cellW,cellH} from '../web/stride.mjs';
+import {walkingSheet,crew,frames,turn,views,pivotSpeed,cellW,cellH} from '../web/stride.mjs';
 import {stick} from './gamepad';
 import { assetUrl } from '../web/asset-url.mjs';
 import Phaser from 'phaser';
@@ -34,6 +34,7 @@ export class WorldScene extends Phaser.Scene {
   private sceneKey = '';
   private bg: Phaser.GameObjects.Image | null = null;
   private avatars: Phaser.GameObjects.Sprite[] = [];
+  private turns=new WeakMap<Phaser.GameObjects.Sprite,object>();
   private facingBySprite = new WeakMap<Phaser.GameObjects.Sprite,Facing>();
   private loadedAtlases = new Set<FieldActor>();
   private paintedAtlases = new Set<FieldActor>();
@@ -110,6 +111,7 @@ export class WorldScene extends Phaser.Scene {
     };
   }
   preload(): void {
+    this.load.image('diagonal',assetUrl('field/diagonal.webp'));
     this.load.image('rig',assetUrl('field/rig.webp'));
     warmPoses();
     for(const name of ['ship','cloud'])this.load.image('sky-'+name,assetUrl('flight/'+name+'.webp'));
@@ -145,9 +147,9 @@ export class WorldScene extends Phaser.Scene {
     if(this.textures.exists('rig')){
       const atlas=this.textures.get('rig').getSourceImage() as HTMLImageElement;
       crew.forEach((id,index)=>{
-        const sheet=walkingSheet(atlas,index);
+        const sheet=walkingSheet(atlas,index,this.textures.exists('diagonal')?this.textures.get('diagonal').getSourceImage():null);
         const texture=this.textures.addCanvas('stride-'+id,sheet);
-        for(const [row,dir] of FACINGS.entries())for(let i=0;i<=frames;i++)
+        for(const [row,dir] of views.entries())for(let i=0;i<=frames;i++)
           texture?.add(dir+'-'+i,0,i*cellW,row*cellH,cellW,cellH);
       });
     }
@@ -578,13 +580,19 @@ export class WorldScene extends Phaser.Scene {
     const contact=Math.floor(phase*2)%4;
     const side=(facing==='left'||facing==='right')&&this.paintedAtlases.has(id as FieldActor);
     const frame=moving&&!this.reducesMotion?(rig?1+Math.floor(phase*frames/2)%frames:side?[0,1,0,2][contact]:contact):0;
-    const texture=this.spriteFrame(id as FieldActor,facing,frame);
+    let direction=facing;
+    if(rig){
+      const state=this.turns.get(sprite)??{};
+      this.turns.set(sprite,state);
+      direction=views[turn(state,dx,dy,this.time.now,this.reducesMotion)] as Facing;
+    }
+    const texture=this.spriteFrame(id as FieldActor,direction,frame);
     if((sprite.texture.key!==texture.key||sprite.frame.name!==String(texture.frame))&&this.textures.exists(texture.key))
       sprite.setTexture(texture.key,texture.frame);
     const lift=!rig&&moving&&!this.reducesMotion?.022*Math.cos(phase*Math.PI)**2:0;
     sprite.setOrigin(.5,(rig||this.paintedAtlases.has(id as FieldActor)?352/384:1)+lift);
     if(id==='noel'){
-      this.game.canvas.dataset.heroFacing=facing;
+      this.game.canvas.dataset.heroFacing=direction;
       this.game.canvas.dataset.gait=String(frame);
     }
   }
@@ -800,7 +808,7 @@ export class WorldScene extends Phaser.Scene {
     if(pressed('DOWN')||pressed('S'))vy++;
     if(vx||vy){
       const oldX=lead.x,oldY=lead.y;
-      const m=Math.max(1,Math.hypot(vx,vy));this.speed=Math.min(.23,this.speed+.004*delta);const speed=this.speed*Math.min(delta,42);
+      const m=Math.max(1,Math.hypot(vx,vy));this.speed=Math.min(.23,this.speed+.004*delta);const speed=this.speed*Math.min(delta,42)*(this.reducesMotion?1:pivotSpeed(this.turns.get(lead),vx,vy));
       const nx=Phaser.Math.Clamp(lead.x+vx/m*speed,18,this.scale.width-18);
       const ny=Phaser.Math.Clamp(lead.y+vy/m*speed,this.scale.height*.35,this.scale.height*.82);
       if(walkable(this.state.area,nx/this.scale.width,ny/this.scale.height)){lead.x=nx;lead.y=ny;}

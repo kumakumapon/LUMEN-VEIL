@@ -81,9 +81,10 @@
 #tide .moves button:only-child{grid-column:1/-1;text-align:center;color:#ffe7a8}
 .action-layer{position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:4}
 .performer{position:absolute;transform:translate(-50%,-100%);filter:drop-shadow(0 6px 4px #060b1caa)}
-.action-layer .performer img{position:static;display:block;width:100%;height:100%;object-fit:contain;filter:none}
+.action-layer .performer img{position:absolute;inset:0;display:block;width:100%;height:100%;object-fit:contain;filter:none}
 .arc{position:absolute;translate:-50% -50%;aspect-ratio:1;border-top:6px solid;border-radius:50%;filter:drop-shadow(0 0 9px currentColor);mix-blend-mode:screen}
 .arc.ward{border:3px double;box-shadow:inset 0 0 28px currentColor}
 .arc.rune{border:4px double;border-radius:12%;outline:1px solid;outline-offset:6px}
 .duel .burst{z-index:6}
 .strike-trail{position:absolute;left:17%;width:31%;top:54%;height:5px;border-radius:100%;rotate:-13deg;transform-origin:right;background:linear-gradient(90deg,transparent,#fffbea 25%,#fff7ae 75%,transparent);box-shadow:0 0 12px #ffa837,0 0 5px #fff}
+.strike-spark{position:absolute;left:27%;top:54%;width:clamp(7px,1.3vw,21px);height:2px;background:#fff3bd;box-shadow:0 0 6px #ffbb48;border-radius:80%}

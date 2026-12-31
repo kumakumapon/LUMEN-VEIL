@@ -1,3 +1,4 @@
+import { assetUrl } from './asset-url.mjs';
 import { portraitForSpeaker } from './portrait-map.mjs';
 import { animePortraitForSpeaker, npcAtlasObjectPosition } from './anime-portraits.mjs';
 
@@ -39,7 +40,7 @@ export function setDialoguePortrait(image, speaker, mood, base) {
     image.dataset.artSource=item.source;
     image.dataset.expression=item.expression;
     image.style.objectPosition=item.position;
-    image.src=base+'assets/'+item.file;
+    image.src=assetUrl(item.file,base);
   };
   image.onerror=()=>{
     if(++index<candidates.length)load();

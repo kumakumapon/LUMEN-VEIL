@@ -34,3 +34,36 @@ test('score respects mute and hidden tabs without scheduling more oscillators',(
   `],{cwd:new URL('..',import.meta.url),encoding:'utf8'});
   assert.match(result,/audio lifecycle OK/);
 });
+
+test('each area has a distinct arrangement and returning from flight restores the prior scene',()=>{
+  execFileSync(process.execPath,['--experimental-strip-types','--input-type=module','-e',`
+    import assert from 'node:assert/strict';
+    globalThis.document=new EventTarget();
+    globalThis.window=new EventTarget();
+    const {OriginalScore}=await import('./src/sound.ts');
+    const score=new OriginalScore();
+    const played=[];
+    score.context={state:'running',currentTime:0};
+    score.play=(freq,time,len,level,type,attack=.012)=>{
+      assert.ok(freq>20&&freq<5000&&time>=0&&attack<len&&level<=.3);
+      played.push([Math.round(freq),time.toFixed(3),type]);
+    };
+    const renders=new Set();
+    function render(){
+      played.length=0;
+      const start=score.context.currentTime;
+      while(score.step<256){
+        score.schedule();score.context.currentTime+=.12;
+      }
+      assert.ok(played.length>260);
+      renders.add(JSON.stringify(played.map(([pitch,time,type])=>[pitch,Math.round((time-start)*100),type])));
+    }
+    for(const area of ['title','harbor','market','observatory','corridor','vault','battle','ending','dock']){
+      score.setGame(area==='title'?null:{area,phase:area});
+      render();
+    }
+    for(let i=0;i<3;i++){score.setFlight(i);render();}
+    assert.equal(renders.size,12);
+    score.setFlight(-1);assert.equal(score.mood,'dock');
+  `],{cwd:new URL('..',import.meta.url),encoding:'utf8'});
+});

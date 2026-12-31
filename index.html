@@ -12,7 +12,7 @@
   <div class="grain" aria-hidden="true"></div>
   <header class="topbar">
     <a class="brand" href="./" aria-label="LUMEN VEIL タイトルへ"><span class="brand-symbol">✧</span><span>LUMEN <strong>VEIL</strong></span></a>
-    <span class="build-label">CHAPTER 00 <span>•</span> THE VANISHING PORT</span>
+    <span id="hud-area"></span>
     <nav class="toolbar" aria-label="ゲームメニュー">
       <button id="btn-main-menu" type="button" aria-haspopup="dialog" aria-label="冒険メニューを開く">☰ メニュー</button>
       <button id="btn-new" type="button" title="最初から始める">最初から</button>
@@ -26,20 +26,22 @@
   <main>
     <section id="title-screen" class="title-screen screen" aria-labelledby="hero-title">
       <div class="title-haze" aria-hidden="true"></div>
-      <img class="title-ensemble" src="%BASE_URL%assets/character-ensemble.webp" alt="" aria-hidden="true" loading="eager" />
       <div class="title-content">
-        <div class="eyebrow"><span class="line"></span> A TALE OF LOST NAMES <span class="line"></span></div>
-        <h1 id="hero-title">LUMEN <em>VEIL</em></h1>
+        <svg class="crest" viewBox="0 0 310 76" fill="none" stroke="currentColor" aria-hidden="true">
+          <path d="M0 37h118m74 0h118M58 42l70 3 27 25 27-25 70-3M32 32l97-3 26-25 26 25 97 3"/>
+          <circle cx="155" cy="37" r="23"/><circle cx="155" cy="37" r="28" stroke-dasharray="2 5"/>
+          <path fill="currentColor" d="M155 2l5 29 16 6-16 5-5 30-5-30-16-5 16-6ZM95 37l6-3 6 3-6 3zm108 0 6-3 6 3-6 3z"/>
+        </svg>
+        <h1 id="hero-title">Lumen <em>Veil</em></h1>
         <p class="title-sub">名前のない夜明け</p>
-        <p class="title-tagline">夜明けのたびに、世界から名前が消える。<br />それでも、君だけは覚えていた。</p>
         <div class="title-actions">
-          <button id="btn-start" class="primary-btn" type="button">旅を始める <span aria-hidden="true">↗</span></button>
-          <button id="btn-title-continue" class="secondary-btn" type="button" disabled>記憶から再開する</button>
+          <button id="btn-title-continue" type="button" disabled>続きから</button>
+          <button id="btn-start" type="button">旅を始める</button>
+          <button id="title-settings" type="button">設定</button>
+          <button id="title-flight" type="button">帰らずの航路<small>後日譚　·　全12航路</small></button>
         </div>
-        <p class="intro-meta">EXPLORATION <span>✦</span> COMMAND BATTLE <span>✦</span> MEMORIES</p>
       </div>
-      <div class="title-vertical" aria-hidden="true">ONE NAME CAN CHANGE THE DAWN</div>
-      <div class="title-footer" aria-hidden="true"><span>✧</span> 浮遊港オルテ <span>◈</span> 現在地：夜明け前</div>
+      <div class="title-footer">序章　<span>✦</span>　消える港</div>
     </section>
 
     <section id="game-screen" class="game-screen screen" hidden aria-label="ゲーム本編">
@@ -57,24 +59,12 @@
       </div>
       <div class="field-ui-dock" aria-label="探索の案内と操作">
         <section id="journey-guide" class="journey-guide" aria-label="次の冒険の目的">
-          <span class="journey-eyebrow">NEXT STEP · 次にすること</span>
+          <span class="journey-eyebrow">MAIN QUEST</span>
           <strong id="journey-goal">港にいるセナと話す</strong>
           <p id="journey-instruction">まずは光る目印の近くまで移動しよう。</p>
           <div class="journey-buttons">
             <button id="btn-guide-route" type="button">目的地へ歩く <span aria-hidden="true">➜</span></button>
             <button id="btn-guide-help" type="button">操作方法 <span aria-hidden="true">?</span></button>
-          </div>
-        </section>
-        <section id="field-onboarding" class="field-onboarding" aria-label="冒険のはじめかた" hidden>
-          <div class="onboarding-symbol" aria-hidden="true">✦</div>
-          <div class="onboarding-copy">
-            <span id="onboarding-step" class="onboarding-step">冒険ガイド 1 / 3</span>
-            <strong id="onboarding-title">セナに話しかけよう</strong>
-            <p id="onboarding-detail">マップの光る目印をタップしてみよう。</p>
-          </div>
-          <div class="onboarding-actions">
-            <button id="btn-onboarding-route" type="button">目的地へ歩く</button>
-            <button id="btn-onboarding-dismiss" type="button" aria-label="冒険ガイドを隠す">ガイドを隠す</button>
           </div>
         </section>
         <div class="field-actions" aria-label="フィールド操作">
@@ -89,12 +79,12 @@
           <div class="panel-heading"><span>◈</span><h3 id="section-title">EXPLORE <small>探索する</small></h3><span class="panel-rule"></span></div>
           <div id="hotspots" class="hotspots" aria-hidden="true"></div>
           <div id="battle-panel" class="battle-panel" hidden>
-            <div class="foe-header"><div><span class="mini-label">敵の状態</span><h3 id="foe-name"></h3></div><span class="foe-sigil" aria-hidden="true">◇</span></div>
-            <div class="foe-bars"><span>HP</span><progress id="foe-hp" max="100" value="100"></progress><span>BREAK</span><progress id="foe-break" class="breakbar" max="100" value="100"></progress></div>
+            <div class="foe-header"><div><span class="mini-label">ENCOUNTER</span><h3 id="foe-name"></h3></div><span class="foe-sigil" aria-hidden="true">◇</span></div>
+            <div class="foe-bars"><span>HP</span><progress id="foe-hp" max="100" value="100"></progress><b id="hp-number"></b><span>BREAK</span><progress id="foe-break" class="breakbar" max="100" value="100"></progress><b id="break-number"></b></div>
             <p id="foe-intent" class="intent"></p>
             <p id="active-hero" class="active-hero"></p>
             <div class="atb-row" aria-label="ATBチャージ">
-              <span>ACTIVE TIME BATTLE <b id="atb-name">WAIT</b></span>
+              <span>ATB <b id="atb-name">WAIT</b></span>
               <progress id="atb-fill" max="100" value="0" aria-label="行動可能までのATBゲージ"></progress>
               <strong id="atb-status" aria-live="off">CHARGING</strong>
             </div>
@@ -106,7 +96,10 @@
             </div>
           </div>
           <div id="defeat-panel" class="result-panel" hidden><h3>THE LIGHT FADES</h3><p>まだ、物語を終わらせるわけにはいかない。</p><button id="btn-retry" class="primary-btn" type="button">再び立ち上がる</button></div>
-          <div class="dialogue"><span class="dialogue-mark" aria-hidden="true">❞</span><p id="narrative" aria-live="polite"></p></div>
+          <div class="dialogue">
+            <img id="line-portrait" alt="" hidden/>
+            <div class="line-copy"><span id="line-speaker" hidden></span><p id="narrative" aria-live="polite"></p></div>
+          </div>
         </section>
         <aside class="status-panel" aria-label="冒険の記録">
           <section class="objective-panel"><div class="tiny-heading">CURRENT OBJECTIVE <span>01</span></div><p id="objective">港にいる記録士に話しかける</p><div class="signal"></div></section>
@@ -117,10 +110,11 @@
     </section>
 
     <section id="ending-screen" class="ending-screen screen" hidden aria-labelledby="ending-title">
-      <div class="ending-inner"><p class="eyebrow">CHAPTER 00 — END</p><h2 id="ending-title">名前は、まだここに。</h2><p id="ending-copy">飛空艇は雲海の向こうへ。</p><p>消えた故郷を覚えている者たちの旅は、ここから始まる。</p><button id="btn-ending-new" class="primary-btn" type="button">もう一度、旅を始める</button></div>
+      <div class="ending-inner"><p class="eyebrow">CHAPTER 00 — END</p><h2 id="ending-title">名前は、まだここに。</h2><p id="ending-copy">飛空艇は雲海の向こうへ。</p><p>消えた故郷を覚えている者たちの旅は、ここから始まる。</p><div class="ending-options"><button type="button" class="primary-btn" id="continue-flight">帰らずの航路へ</button><button id="btn-return" class="primary-btn" type="button">出航前に戻る</button><a class="secondary-btn" href="./">タイトルへ</a></div></div>
     </section>
   </main>
-  <footer class="site-footer"><span>© LUMEN VEIL • AN ORIGINAL FANTASY RPG</span><span id="notice" role="status" aria-live="polite">記憶は、この端末に保存されます。</span><span>GITHUB PAGES EDITION · PHASER</span></footer>
+  <footer class="site-footer"><span>© LUMEN VEIL • AN ORIGINAL FANTASY RPG</span><span id="notice" role="status" aria-live="polite">記憶は、この端末に保存されます。</span><span></span></footer>
+  <section id="flight" tabindex="-1" aria-label="帰らずの航路" hidden></section>
   <dialog id="overlay" class="modal" aria-labelledby="modal-title"><div class="modal-head"><h2 id="modal-title"></h2><button id="btn-close" type="button" aria-label="閉じる">✕</button></div><div id="modal-content"></div></dialog>
   <input id="import-file" type="file" accept="application/json,.json" hidden aria-label="セーブファイル読込み" />
   <script type="module" src="/src/main.ts"></script>

@@ -24,3 +24,35 @@ test('echo is an extra action without advancing enemy cadence or regenerating re
  const turn=s.battle.actorIndex,count=s.battle.count;
  s=battleAction(s,'echo');assert.equal(s.battle.actorIndex,turn);assert.equal(s.battle.count,count);assert.equal(s.resonance,0);
 });
+
+import {nextGoal,retryBattle,startTrial} from '../web/model.mjs';
+test('guidance leads back for both missing clues and then to the boss',()=>{
+ let s=newGame();
+ Object.assign(s.flags,{sena:true,sign:true,ritz:true,lamp:true,key:true});
+ s.area='vault';
+ for(const id of ['to-corridor','to-harbor','letter','to-corridor','badge','to-vault','boss']){
+   assert.deepEqual(nextGoal(s),{area:s.area,id});
+   s=interact(s,id,{restored:['mira']});
+ }
+ assert.equal(s.battle.break,60);
+ assert.equal(s.resonance,40);
+ const retry=retryBattle({...s,phase:'defeat'});
+ assert.equal(retry.battle.break,60);
+ assert.equal(retry.resonance,40);
+});
+test('a bonus echo blocks the sixth attack without charging a rematch turn',()=>{
+ const origin=newGame();
+ origin.area='vault';
+ Object.assign(origin.flags,{boss:true,sena:true,ritz:true});
+ let s=startTrial(origin);
+ for(let i=0;i<5;i++)s=battleAction(s,'attack');
+ assert.ok(s.battle.intent.boost);
+ const hp=s.party.map(x=>x.hp);
+ s=battleAction(s,'echo');
+ assert.equal(s.battle.count,5);
+ s=battleAction(s,'attack');
+ assert.equal(s.battle.count,6);
+ assert.deepEqual(s.party.map(x=>x.hp),hp);
+ assert.equal(s.battle.stagger,false);
+ assert.ok(!s.battle.intent.boost);
+});

@@ -44,7 +44,7 @@ function command(state:GameView|null,b:number){
   if(b===9){click('btn-main-menu');return;}
   if(state.phase==='battle'){if(b<4)key(['1','4','2','3'][b]);return;}
   if(state.phase==='defeat'){if(b===0)click('btn-retry');return;}
-  if(b<4)click(['btn-interact','btn-onboarding-dismiss','btn-nearby','btn-guide-route'][b]);
+  if(b<4)click(['btn-interact','btn-memories','btn-nearby','btn-guide-route'][b]);
 }
 
 export function pollPad(now:number,state:GameView|null){

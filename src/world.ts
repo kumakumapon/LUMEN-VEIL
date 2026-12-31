@@ -1,7 +1,7 @@
 import {stick} from './gamepad';
 import { assetUrl } from '../web/asset-url.mjs';
 import Phaser from 'phaser';
-import { activeHero } from '../web/model.mjs';
+import { activeHero, nextGoal } from '../web/model.mjs';
 import { battleArtLayout, fitArtwork } from './battle-art';
 import type { Area, GameEvent, GameView, Command } from './types';
 import { OBSTACLES, routeTo, walkable } from './navigation';
@@ -57,7 +57,6 @@ export class WorldScene extends Phaser.Scene {
   private preventScroll=(event:KeyboardEvent)=>{
     if(this.state?.phase==='explore' && !document.querySelector('dialog[open]') && event.key.startsWith('Arrow'))event.preventDefault();
   };
-  private interactKey: Phaser.Input.Keyboard.Key | null = null;
   private isWalking = false;
   private reducesMotion = false;
   private stride = 0;
@@ -75,6 +74,7 @@ export class WorldScene extends Phaser.Scene {
   private cancelCallback: () => void;
   private interactCallback: () => void;
   private proximityId: string | null = null;
+  private selectedSite:string|null=null;
   private walkGeneration = 0;
   private lastFieldPosition: { area: Area; x: number; y: number } | null = null;
   private drawnArea: Area | null = null;
@@ -85,6 +85,7 @@ export class WorldScene extends Phaser.Scene {
     super({ key: 'World' });
     this.pointerCallback = pointer => this.pointAndWalk(pointer);
     this.cancelCallback = () => {
+      this.selectedSite=null;
       this.walkGeneration++;
       if(this.state?.phase==='explore')this.avatars.forEach(a=>this.tweens.killTweensOf(a));
       this.isWalking=false;
@@ -92,7 +93,7 @@ export class WorldScene extends Phaser.Scene {
     this.interactCallback = () => this.interactNearby();
     this.resetCallback = () => { this.lastFieldPosition=null;this.drawnArea=null;this.sceneKey='';this.draw(); };
     this.renderCallback = event => this.sync((event as CustomEvent<GameEvent>).detail.state);
-    this.walkCallback = event => this.walkTo((event as CustomEvent<{ id: string; area: Area }>).detail,true);
+    this.walkCallback = event => this.walkTo((event as CustomEvent<{ id: string; area: Area }>).detail);
     this.combatCallback = event => this.combatEffect((event as CustomEvent<Parameters<WorldScene['combatEffect']>[0]>).detail);
     this.settingsCallback = event => {
       const motion=!!(event as CustomEvent<{ reduceMotion: boolean }>).detail.reduceMotion || matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -134,7 +135,6 @@ export class WorldScene extends Phaser.Scene {
       const key = this.input.keyboard?.addKey(Phaser.Input.Keyboard.KeyCodes[k as keyof typeof Phaser.Input.Keyboard.KeyCodes], false);
       if (key) this.keys.push(key);
     }
-    this.interactKey = this.input.keyboard?.addKey(Phaser.Input.Keyboard.KeyCodes.E, false) ?? null;
     this.input.on('pointerdown', this.pointerCallback);
     window.addEventListener('keydown',this.preventScroll);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN,()=>window.removeEventListener('keydown',this.preventScroll));
@@ -204,7 +204,11 @@ export class WorldScene extends Phaser.Scene {
   private relayout(): void {
     // RESIZE fires when HUD/layout height changes. Rebuild scenery but preserve
     // the player position in normalized map coordinates.
-    if (this.state) this.draw();
+    if (this.state) {
+      const target=this.selectedSite;
+      this.draw();
+      if(target&&this.state.phase==='explore')this.walkTo({id:target,area:this.state.area});
+    }
   }
   private wipe(): void {
     this.walkGeneration++;
@@ -213,7 +217,7 @@ export class WorldScene extends Phaser.Scene {
     this.transient.forEach(obj=>obj.destroy());this.transient.clear();
     this.trail=[];this.stride=0;
     this.tweens.killAll(); this.isWalking = false;
-    this.proximityId=null;
+    this.proximityId=null;this.selectedSite=null;
     window.dispatchEvent(new CustomEvent('lv:proximity',{detail:{id:null,name:null}}));
     delete this.game.canvas.dataset.battleArt; delete this.game.canvas.dataset.enemyArt; delete this.game.canvas.dataset.battleBackground;
   }
@@ -352,13 +356,7 @@ export class WorldScene extends Phaser.Scene {
     );
     this.trail=this.avatars.map(({x,y})=>({x,y}));
     this.drawNpcPatrols(w,h,s.area);
-    const storyGoal=!s.flags.sena?'sena':!s.flags.sign?'sign':!s.flags.ritz?'ritz':!s.flags.lamp?'lamp':!s.flags.key?'key':!s.flags.boss?'boss':'escape';
-    const goalArea:Record<string,Area>={sena:'harbor',sign:'harbor',ritz:'corridor',lamp:'corridor',key:'corridor',boss:'vault',escape:'dock'};
-    const highlighted=SITES[s.area][storyGoal]?storyGoal:
-      s.area==='market'||s.area==='observatory'?'to-harbor':
-      s.area==='harbor'?'to-corridor':
-      s.area==='corridor'?(goalArea[storyGoal]==='harbor'?'to-harbor':'to-vault'):
-      s.area==='vault'?(goalArea[storyGoal]==='dock'?'to-dock':'to-corridor'):'to-vault';
+    const highlighted=nextGoal(s)?.id;
     for (const [id, coords] of Object.entries(SITES[s.area])) {
       if(this.joinedPartyMember(id))continue;
       const x = Math.min(w-26, Math.max(26, coords.x * w)), y = Math.min(h-35, Math.max(52, coords.y * h));
@@ -377,11 +375,11 @@ export class WorldScene extends Phaser.Scene {
         .setOrigin(.5).setDepth(6).setAlpha(done?.7:1);
       name.x=Phaser.Math.Clamp(x,name.width/2+2,w-name.width/2-2);
       this.labels.push({name,y:ly,opacity:name.alpha});
-      const hit=this.add.zone(x,y-lift*.45,Math.max(42,name.width),lift+33).setDepth(7);
+      const hit=this.add.zone(x,y-lift*.45,Math.max(52,name.width),lift+52).setDepth(7);
       this.markerObjects.push(ring,dot,name,hit);
       hit.setInteractive({useHandCursor:true});
       hit.on('pointerdown',(_p: Phaser.Input.Pointer,_lx:number,_ly:number,event:Phaser.Types.Input.EventData)=>{
-        event.stopPropagation();this.walkTo({id,area:s.area},true);
+        event.stopPropagation();this.walkTo({id,area:s.area});
       });
       if(!this.reducesMotion&&main)this.tweens.add({targets:ring,scale:1.22,alpha:.47,duration:980,yoyo:true,repeat:-1});
     }
@@ -408,6 +406,10 @@ export class WorldScene extends Phaser.Scene {
       const texture=this.spriteFrame(id,'down',0);
       const sprite=this.track(this.add.sprite(pos.x*w,pos.y*h,texture.key,texture.frame).setOrigin(.5,this.paintedAtlases.has(id)?352/384:1).setDepth(3+pos.y));
       sprite.setScale(this.loadedAtlases.has(id)?(w<550?.25:.33):(w<550?.325:.395));
+      sprite.setInteractive({useHandCursor:true});
+      sprite.on('pointerdown',(_pointer:Phaser.Input.Pointer,_x:number,_y:number,event:Phaser.Types.Input.EventData)=>{
+        event.stopPropagation();this.walkTo({id,area});
+      });
       tintFieldActor(sprite,area);
       this.facingBySprite.set(sprite,'down');
       const targetX=Phaser.Math.Clamp(pos.x*w+(i%2?12:-12),25,w-25);
@@ -485,8 +487,9 @@ export class WorldScene extends Phaser.Scene {
     if(state?.phase==='battle' || state?.phase==='defeat')this.syncBattleActors();
     if(state?.phase==='explore' && previous?.area===state.area && state!==previous)this.draw();
   }
-  private walkTo({id,area}:{id:string;area:Area}, interact=false):void {
+  private walkTo({id,area}:{id:string;area:Area}):void {
     if (!this.state || this.state.phase!=='explore' || this.state.area!==area) return;
+    this.selectedSite=id;this.game.canvas.dataset.selectedSite=id;
     const target=SITES[area][id];
     if (!target || !this.avatars[0]) return;
     const w=this.scale.width,h=this.scale.height;
@@ -506,13 +509,14 @@ export class WorldScene extends Phaser.Scene {
       window.dispatchEvent(new CustomEvent('lv:navigation-feedback',{detail:{message:'近づける道がありません。別の方向から試してください。'}}));
       return;
     }
-    this.animateWalk(best.x*w,best.y*h,interact?()=>window.dispatchEvent(new CustomEvent('lv:hotspot',{detail:{id}})):undefined);
+    this.animateWalk(best.x*w,best.y*h);
   }
   private pointAndWalk(pointer: Phaser.Input.Pointer):void {
     if (!this.state || this.state.phase!=='explore') return;
+    this.selectedSite=null;
     const w=this.scale.width,h=this.scale.height, x=pointer.x,y=pointer.y;
     if(y>h*.84) return; // leave the bottom dialogue/scene copy unobstructed
-    // Ground taps ALWAYS move. Only an explicit glowing marker tap interacts.
+    // Ground taps ALWAYS move. Interaction requires confirmation at the destination.
     this.animateWalk(Phaser.Math.Clamp(x,20,w-20),Phaser.Math.Clamp(y,h*.39,h*.82));
   }
   private setFieldFrame(sprite:Phaser.GameObjects.Sprite,id:string,time:number,moving:boolean,dx=0,dy=0):void {
@@ -636,8 +640,10 @@ export class WorldScene extends Phaser.Scene {
     if(broke||won)this.cameras.main.flash(120,190,235,220);
   }
   private nearestInteractable(): {id:string;name:string} | null {
-    if(!this.state||this.state.phase!=='explore'||!this.avatars[0])return null;
+    if(!this.state||this.state.phase!=='explore'||!this.avatars[0]||this.isWalking)return null;
     const lead=this.avatars[0],w=this.scale.width,h=this.scale.height;
+    const selected=this.selectedSite&&SITES[this.state.area][this.selectedSite];
+    if(selected&&Math.hypot(selected.x-lead.x/w,selected.y-lead.y/h)<.14)return {id:this.selectedSite!,name:LABELS[this.selectedSite!]};
     const nearest=Object.entries(SITES[this.state.area])
       .filter(([id])=>!this.joinedPartyMember(id))
       .map(([id,p])=>({id,name:LABELS[id]||id,d:Math.hypot((p.x*w-lead.x)/w,(p.y*h-lead.y)/h)}))
@@ -669,7 +675,11 @@ export class WorldScene extends Phaser.Scene {
     this.game.canvas.dataset.playerY=(lead.y/this.scale.height).toFixed(4);
     this.updateAvatarShadows();
     // Manual input always takes priority over an automatic click-to-walk route.
-    if(this.isWalking && (stick.x||stick.y||this.keys.some(key=>key.isDown)))this.cancelCallback();
+    if(stick.x||stick.y||this.keys.some(key=>key.isDown)){
+      this.selectedSite=null;
+      if(this.isWalking)this.cancelCallback();
+    }
+    if(this.isWalking&&(document.hidden||document.querySelector('dialog[open]')))this.cancelCallback();
     const pauseNpc=document.hidden||!!document.querySelector('dialog[open]')||this.reducesMotion;
     for(const npc of this.npcActors){
       if(pauseNpc)npc.tween.pause();else npc.tween.resume();
@@ -678,7 +688,6 @@ export class WorldScene extends Phaser.Scene {
       npc.lastX=npc.sprite.x;
     }
     if(this.isWalking||document.hidden||document.querySelector('dialog[open]')){
-      if(this.interactKey)Phaser.Input.Keyboard.JustDown(this.interactKey);
       return;
     }
     const typing=document.activeElement;
@@ -689,7 +698,6 @@ export class WorldScene extends Phaser.Scene {
     if(pressed('RIGHT')||pressed('D'))vx++;
     if(pressed('UP')||pressed('W'))vy--;
     if(pressed('DOWN')||pressed('S'))vy++;
-    if(this.interactKey && Phaser.Input.Keyboard.JustDown(this.interactKey)) { this.interactNearby();return; }
     if(vx||vy){
       const oldX=lead.x,oldY=lead.y;
       const m=Math.max(1,Math.hypot(vx,vy));const speed=.23*Math.min(delta,42);

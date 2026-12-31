@@ -1,18 +1,19 @@
 import {installFlight} from './flight.mjs';
 import { assetUrl } from './asset-url.mjs';
 import { chartPanel } from './sky-chart.mjs';
-import { AREAS, HOTSPOTS, PARTY, objective, newGame, interact, activeHero, battleAction, retryBattle, startTrial } from './model.mjs';
+import { AREAS, HOTSPOTS, PARTY, nextGoal, objective, newGame, interact, activeHero, battleAction, retryBattle, startTrial } from './model.mjs';
+import {MEMORIES,OPENING,STORY_DIALOGUES} from './story.mjs';
 import { saveGame, loadGame } from './save.mjs';
 import { EQUIPMENT, NPC_DIALOGUES, equipItem, findTreasure, freshProgress, grantVictory, levelForXp, statsFor, visit } from './expansion.mjs';
 import { saveProgress, loadProgress, importAdventure, exportAdventure } from './expansion-save.mjs';
 import { QUESTS, SHOP, freshLiving, acceptQuest, claimQuest, questStatus, buyItem, tacticalIntent } from './living.mjs';
 import { saveLiving, loadLiving } from './living-save.mjs';
 import { setDialoguePortrait } from './dialogue-art.mjs';
-import { firstSteps, dialogueMood, dialogueCue } from './experience.mjs';
+import { dialogueMood, dialogueCue } from './experience.mjs';
 const $ = id => document.getElementById(id);
 let state = null;
 let nearbyTarget = null;
-let onboardingDismissed = false;
+
 let progress = freshProgress();
 let living = freshLiving();
 let saved = false;
@@ -83,18 +84,6 @@ function switchScreen(view) {
   $('ending-screen').hidden = view !== 'ending';
 }
 function text(id, value) { $(id).textContent = value; }
-function nextGoal(s) {
-  if(s.phase!=='explore')return null;
-  const id=!s.flags.sena?'sena':!s.flags.sign?'sign':!s.flags.ritz?'ritz':!s.flags.lamp?'lamp':!s.flags.key?'key':!s.flags.boss?'boss':!s.flags.escaped?'escape':null;
-  if(!id)return null;
-  const area={sena:'harbor',sign:'harbor',ritz:'corridor',lamp:'corridor',key:'corridor',boss:'vault',escape:'dock'}[id];
-  if(s.area===area)return {area,id};
-  const exit={harbor:area==='corridor'?'to-corridor':area==='vault'?'to-corridor':'to-corridor',
-    corridor:area==='harbor'?'to-harbor':area==='vault'||area==='dock'?'to-vault':'to-harbor',
-    vault:area==='dock'?'to-dock':'to-corridor',
-    dock:'to-vault',market:'to-harbor',observatory:'to-harbor'}[s.area];
-  return {area:s.area,id:exit};
-}
 function updateGuide() {
   const goal=nextGoal(state);
   const panel=$('journey-guide');
@@ -105,40 +94,15 @@ function updateGuide() {
   $('journey-instruction').textContent=marker?`次は「${marker.label}」へ。光る印をタップ、または歩いて近づいてEキーで調べよう。`:'画面の光る印を調べて、物語を進めよう。';
   $('btn-guide-route').disabled=!marker;
 }
-function updateOnboarding(){
-  const panel=$('field-onboarding');
-  const step=state.area==='harbor'||state.area==='corridor'?firstSteps(state):null;
-  panel.hidden=!step||onboardingDismissed;
-  if(!step||onboardingDismissed)return;
-  $('onboarding-step').textContent=`冒険ガイド ${step.step} / ${step.total}`;
-  $('onboarding-title').textContent=step.title;
-  $('onboarding-detail').textContent=step.description;
-  $('btn-onboarding-route').textContent=step.action;
-  panel.dataset.step=String(step.step);
-}
-$('btn-onboarding-dismiss').addEventListener('click',()=>{
-  onboardingDismissed=true;
-  $('field-onboarding').hidden=true;
-});
-$('btn-onboarding-route').addEventListener('click',()=>$('btn-guide-route').click());
 function showControls() {
   const content=document.createElement('div');content.className='control-guide';
   for(const [heading,description] of [
-    ['ゲームパッド','左スティック・十字キーで移動。A で決定、B で閉じる、X で周辺、Y で案内、Start でメニュー。戦闘は A 攻撃、X 術技、Y 残響、B 防御。'],
+    ['ゲームパッド','左スティック・十字キーで移動。A で決定、B で手帳・閉じる、X で周辺、Y で案内、Start でメニュー。戦闘は A 攻撃、X 術技、Y 残響、B 防御。'],
     ['1 · 歩く','PC：WASD・矢印キー。スマートフォン：行きたい場所をタップ。'],
     ['2 · 話す・調べる','NPCや光る印に近づき、Eキーか「話す・調べる」を押す。目印をタップしても移動できる。'],
-    ['3 · 目的地がわからない','「目的地へ案内」を押すと、次に進む場所まで自動で歩く。'],
-    ['4 · 冒険の記録','上部メニューから保存・装備・依頼を確認。戦闘ではATBゲージが満ちたらコマンドを選ぶ。']
+    ['3 · 目的地がわからない','「目的地へ歩く」を押すと、次に進む場所まで自動で歩く。'],
+    ['4 · 冒険の記録','上部メニューから保存・装備・依頼を確認。戦闘では敵の予告を見てコマンドを選ぶ。']
   ]){const h=document.createElement('h3');h.textContent=heading;const p=document.createElement('p');p.textContent=description;content.append(h,p);}
-  const restore=document.createElement('button');
-  restore.type='button';restore.className='control-guide-restore';
-  restore.textContent='冒険ガイドを再表示';
-  restore.addEventListener('click',()=>{
-    onboardingDismissed=false;
-    updateOnboarding();
-    $('overlay').close();
-  });
-  content.append(restore);
   modal('操作ガイド',content);
 }
 $('btn-guide-help').addEventListener('click',showControls);
@@ -170,7 +134,7 @@ function renderLine(){
 }
 function render() {
   if (!state) {
-    $('field-onboarding').hidden=true;
+
     delete document.documentElement.dataset.fieldArea;
     switchScreen('title'); renderButtons(); announce(); return;
   }
@@ -179,11 +143,10 @@ function render() {
   if (state.phase === 'ending') {
     $('ending-screen').classList.toggle('beacon',!!state.flags.chart);
     text('ending-title',state.flags.chart?'おかえり、ミラ。':'名前は、まだここに。');
-    text('ending-copy', state.flags.chart
-      ? '「あの子の字だ」灯台守は、封を切る前から泣いていた。三度またたく東の窓へ、飛空艇の灯で三度、返事をした。'
-      : state.records.length === 2
+    text('ending-copy', living.memory.choice==='harbor'?'ミラの名前は港の灯に残った。あの光がある限り、帰る場所を忘れない。':living.memory.choice==='letter'?'ミラへの手紙を胸に、ノエルは次の空へ。今度こそ、この名前を届ける。':state.records.length === 2
       ? '消えた手紙と航海士ミラの名を記録した。小さな光を携え、飛空艇は雲海の向こうへ。'
       : '消えた名前を取り戻す手掛かりを求め、飛空艇は雲海の向こうへ。');
+    if(state.flags.chart)$('ending-copy').textContent+=' 三度またたく灯台の東の窓へ、飛空艇の灯で三度、返事をした。';
     announce(); return;
   }
   const area = AREAS[state.area];
@@ -196,7 +159,7 @@ function render() {
   text('area-index', String(Object.keys(AREAS).indexOf(state.area) + 1).padStart(2, '0'));
   text('objective', objective(state));
   updateGuide();
-  updateOnboarding();
+
   renderLine();
   $('battle-panel').hidden = state.phase !== 'battle';
   $('defeat-panel').hidden = state.phase !== 'defeat';
@@ -248,11 +211,14 @@ function render() {
     $('foe-hp').max = b.maxHp; $('foe-hp').value = b.hp;
     $('foe-break').max = b.maxBreak; $('foe-break').value = b.break;
     const turns=2-b.count%2;
-    const tactics=tacticalIntent({...state,battle:{...b,count:b.count+turns}});
-    text('foe-intent', b.stagger ? 'BREAK! 敵の次の行動を妨害できる。' : tactics?.boost ? `${turns}手後　共鳴鐘撃 → 全員　${b.guard.length?'防御中':'防御で軽減・残響で阻止'}` : tactics ? `予測・${turns}手後　${tactics.name} → ${state.party[tactics.target].name}${tactics.piercing?'（防御貫通）':''}` : '敵の行動を観察する');
+    const tactics=b.intent??tacticalIntent({...state,battle:{...b,count:b.count+turns}});
+    text('foe-intent', b.stagger ? 'BREAK! 敵の次の行動を妨害できる。' : tactics?.boost ? `${turns}手後　共鳴鐘撃 → 全員　${b.guard.length?'防御中':'防御で軽減・残響で阻止'}` : tactics ? `予測・${turns}手後　${tactics.name} → ${state.party[b.cover??tactics.target].name}${tactics.piercing?'（防御貫通）':''}` : '敵の行動を観察する');
     const heroId = activeHero(state);
-    text('active-hero', heroId === null ? '操作できる仲間がいない。' : `${state.party[heroId].name} の手番`);
-    const labels=['崩し 12',heroId===null?'術技':state.party[heroId].art+' · MP 8',state.resonance<100?'共鳴 '+state.resonance+'%':!b.lastAction?'先に攻撃・術技':b.kind==='boss'?'確定 BREAK':'直前の技を再演','軽減 · MP +10'];
+    const next=heroId===null?null:[1,2,3].map(offset=>(heroId+offset)%3).find(i=>state.party[i].hp>0&&(i!==2||state.flags.ritz));
+    text('active-hero', heroId === null ? '操作できる仲間がいない。' : `${state.party[heroId].name} → ${b.count%2===0?state.party[next??heroId].name+' → 敵':'敵'} · 共鳴 ${state.resonance}%`);
+    document.querySelector('[data-command=arts] strong').textContent=heroId===null?'術技':state.party[heroId].art;
+    document.querySelector('[data-command=guard] strong').textContent=heroId===0?'かばう':'防御';
+    const labels=['崩し 12',['崩し20','全員強化','崩し55'][heroId??0]+' · MP8',state.resonance<100?'共鳴 '+state.resonance+'%':!b.lastAction?'先に攻撃・術技':b.kind==='boss'?'追加 · BREAK':'直前の技を再演','軽減 · MP +10'];
     document.querySelectorAll('#commands small').forEach((el,i)=>el.textContent=labels[i]);
     const echo = document.querySelector('[data-command="echo"]');
     echo.disabled = state.resonance < 100 || !b.lastAction;
@@ -265,6 +231,8 @@ function showNearbyMenu() {
   const panel=document.createElement('div');panel.className='nearby-menu';
   const note=document.createElement('p');note.textContent='フィールドの光の印をタップするか、近づいてEキーで調べられます。周辺一覧からも選べます。';
   panel.append(note);
+  const support=document.createElement('label');support.textContent='移動を省略して調べる（操作支援）';
+  const direct=document.createElement('input');direct.type='checkbox';support.prepend(direct);panel.append(support);
   for(const h of availableHotspots()){
     const button=document.createElement('button');button.type='button';button.className='nearby-item';button.dataset.hotspot=h.id;
     button.textContent=`${h.icon} ${h.label} — ${h.caption}`;
@@ -272,7 +240,7 @@ function showNearbyMenu() {
       // Wait for the previous dialog's close event before opening a cinematic
       // conversation. Otherwise its delayed close event tears down the new one.
       const overlay=$('overlay');
-      overlay.addEventListener('close',()=>selectHotspot(h.id),{once:true});
+      overlay.addEventListener('close',()=>direct.checked?selectHotspot(h.id):window.dispatchEvent(new CustomEvent('lv:walk',{detail:{id:h.id,area:state.area}})),{once:true});
       overlay.close();
     });
     panel.append(button);
@@ -285,15 +253,21 @@ $('btn-interact').addEventListener('click',()=>{
 });
 window.addEventListener('lv:proximity',event=>{
   nearbyTarget=event.detail?.id||null;
+  $('btn-interact').dataset.targetId=nearbyTarget||'';
   $('field-target-name').textContent=event.detail?.name||'光の印に近づこう';
   $('btn-interact').disabled=!nearbyTarget;
+  $('btn-interact').textContent=nearbyTarget?.startsWith('to-')?'進む':nearbyTarget==='escape'?'旅立つ':'話す・調べる';
 });
 function selectHotspot(id) {
   if (!state || state.phase !== 'explore' || $('overlay').open) return;
   // Cancel any in-flight movement before changing the scene or quest state.
   window.dispatchEvent(new Event('lv:cancel-walk'));
+  if(id==='sign'&&state.flags.sena&&!living.memory.restored.includes('street')){openMemory('street',()=>selectHotspot(id));return;}
+  if(id==='boss'&&!state.flags.boss&&!living.memory.restored.includes('mira')){openMemories();return;}
+  if(id==='escape'&&state.flags.boss&&!living.memory.choice){chooseMemory();return;}
   const old = state;
-  state = interact(state, id);
+  state = interact(state, id, living.memory);
+
   // Observable acknowledgement for async menu-close -> hotspot dispatch.
   const root=document.documentElement;
   root.dataset.lastHotspot=id;
@@ -306,7 +280,7 @@ function selectHotspot(id) {
   const cue=state.area!==old.area?`area-${state.area}`:state.records.length>old.records.length?'pickup':'select';
   window.dispatchEvent(new CustomEvent('lv:sfx', { detail: { name: cue } }));
   render();
-  const dialogue = NPC_DIALOGUES[old.area]?.[id];
+  const dialogue = STORY_DIALOGUES[id] || NPC_DIALOGUES[old.area]?.[id];
   if (dialogue) showConversation(dialogue);
   if(id==='boss'&&old.flags.boss&&old.area==='vault'){
     const box=document.createElement('div');
@@ -330,12 +304,48 @@ function selectHotspot(id) {
   if (state.phase !== 'battle') void checkpoint();
 }
 window.addEventListener('lv:hotspot', event => selectHotspot(event.detail.id));
+function afterDialog(action){
+ const overlay=$('overlay');
+ if(overlay.open){overlay.addEventListener('close',action,{once:true});overlay.close();}else action();
+}
+function openMemory(id,done=()=>{}){
+ const memory=MEMORIES[id];const panel=document.createElement('div');panel.className='memory-puzzle';
+ const title=document.createElement('h3');title.textContent=memory.title;panel.append(title);
+ for(const clue of memory.clues){const p=document.createElement('p');p.textContent=clue;panel.append(p);}
+ const response=document.createElement('p');response.setAttribute('role','status');panel.append(response);
+ memory.answers.forEach((answer,index)=>{const button=document.createElement('button');button.textContent=answer;button.dataset.memoryAnswer=String(index);
+ button.onclick=()=>{if(index!==memory.correct){response.textContent='セナ「もう一度、二つの痕跡に共通するものを探しましょう」';return;}
+ if(!living.memory.restored.includes(id))living.memory.restored.push(id);
+ state={...state,narrative:memory.result};render();void checkpoint();
+ afterDialog(()=>{showConversation([{speaker:'セナ',line:memory.result}]);if(done)$('overlay').addEventListener('close',done,{once:true});});};panel.append(button);});
+ modal('記憶をつなぐ',panel);
+}
+function openMemories(){
+ const panel=document.createElement('div');panel.className='memory-puzzle';
+ for(const [id,memory] of Object.entries(MEMORIES)){
+ const button=document.createElement('button');const restored=living.memory.restored.includes(id);
+ const available=id==='street'?state.flags.sena:id==='maker'?progress.visited.includes('market')&&progress.visited.includes('observatory'):state.records.includes('letter')&&state.records.includes('badge');
+ button.textContent=(restored?'✓ ':available?'つなぐ：':'手がかり不足：')+memory.title;
+ button.disabled=restored||!available;button.dataset.memory=id;
+ button.onclick=()=>afterDialog(()=>openMemory(id));panel.append(button);
+ if(!available){const p=document.createElement('p');p.textContent=id==='mira'?'港の手紙と、整備区画の名札を調べよう。':id==='maker'?'市場のユイと観測塔のエルを訪ねよう。':'港の記録士セナと話そう。';panel.append(p);}}
+ modal('記憶の手帳',panel);
+}
+function chooseMemory(){
+ const panel=document.createElement('div');panel.className='memory-puzzle';
+ const intro=document.createElement('p');intro.textContent='復元した記憶はまだ不安定だ。港の灯に定着させるか、手紙に宿して運ぶか。どちらを選んでも旅は続く。';panel.append(intro);
+ for(const [choice,label,detail] of [['harbor','港に名前を残す','港の人々がミラを覚え続ける。'],['letter','手紙に名前を宿す','ノエルがミラの名を次の空へ届ける。']]){
+ const button=document.createElement('button');button.textContent=label+' — '+detail;button.dataset.memoryChoice=choice;
+ button.onclick=()=>{living.memory.choice=choice;afterDialog(()=>selectHotspot('escape'));};panel.append(button);}
+ modal('この名前を、どこへ届ける？',panel);
+}
+const memoryButton=document.createElement('button');memoryButton.id='btn-memories';memoryButton.textContent='記憶の手帳';memoryButton.onclick=openMemories;document.querySelector('.field-actions').append(memoryButton);
 function start() {
-  onboardingDismissed=false;
+
   state = newGame(settings.difficulty);
   progress = visit(freshProgress(), 'harbor');
   living = freshLiving();
-  beep(true); render(); window.dispatchEvent(new Event('lv:reset-field')); void checkpoint();
+  beep(true); render(); window.dispatchEvent(new Event('lv:reset-field')); void checkpoint();showConversation(OPENING);
 }
 async function resume() {
   try {
@@ -411,7 +421,8 @@ function showConversation(lines) {
   const hint=document.createElement('span');hint.className='cinematic-dialogue-hint';hint.textContent='Enter / Space で進む · Esc で閉じる';
   const next=document.createElement('button');next.type='button';next.className='primary-btn cinematic-next';
   controls.append(progress,hint,next);
-  story.append(eyebrow,speaker,line,controls);
+  const history=document.createElement('details');const summary=document.createElement('summary');summary.textContent='会話履歴';history.append(summary);
+  story.append(eyebrow,speaker,line,controls,history);
   container.append(portraitFrame,story);
   let index=0;
   const overlay=$('overlay');
@@ -425,6 +436,7 @@ function showConversation(lines) {
   overlay.addEventListener('close',cleanup,{once:true,signal:controller.signal});
   const update=()=>{
     const current=lines[index];
+    const entry=document.createElement('p');entry.textContent=current.speaker+'：'+current.line;history.append(entry);
     speaker.textContent=current.speaker;
     line.textContent=current.line;
     const mood=dialogueMood(current.speaker,current.line);
@@ -668,6 +680,12 @@ document.addEventListener('keydown', event => {
   }
   if(event.key==='Escape'&&!event.repeat){event.preventDefault();openAdventureMenu();return;}
   if(event.repeat)return;
+  // Handle short taps even when both keyboard events arrive in a single frame.
+  if(state.phase==='explore'&&event.key.toLowerCase()==='e'&&!event.target?.closest?.('input,select,textarea')){
+    event.preventDefault();
+    window.dispatchEvent(new Event('lv:interact-nearest'));
+    return;
+  }
   if (state.phase === 'battle' && /^[1-4]$/.test(event.key) && !event.altKey && !event.ctrlKey && !event.metaKey) {
     const command = $('commands').querySelectorAll('button')[Number(event.key) - 1];
     if (command && !command.disabled) { command.click(); event.preventDefault(); }

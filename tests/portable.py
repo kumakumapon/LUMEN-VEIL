@@ -32,6 +32,8 @@ with sync_playwright() as p:
     page.keyboard.press('Enter')
     canvas=page.locator('canvas[data-player-x]')
     expect(canvas).to_have_attribute('data-sprite-source','painted-atlas',timeout=15000)
+    expect(page.locator('.conversation')).to_be_visible()
+    page.keyboard.press('Escape')
     page.screenshot(path=out/'portable-harbor.png')
     page.evaluate("""() => {
         window.cues=[];
@@ -54,10 +56,17 @@ with sync_playwright() as p:
     page.keyboard.up('d')
     assert .35 < float(canvas.get_attribute('data-player-x')) < .39
     tap(.31,.61)
+    expect(page.locator('#btn-interact')).to_have_attribute('data-target-id','letter')
+    assert page.evaluate('!document.documentElement.dataset.lastHotspot')
+    page.keyboard.press('e')
     page.wait_for_function("document.documentElement.dataset.lastHotspot==='letter'")
     page.keyboard.press('e')
     page.wait_for_function("document.documentElement.dataset.hotspotSeq==='2'",timeout=5000)
     tap(.65,.62)
+    expect(page.locator('#btn-interact')).to_have_attribute('data-target-id','sena',timeout=15000)
+    page.keyboard.press('e')
+    expect(page.locator('.conversation')).to_be_visible()
+    page.keyboard.press('Escape')
     expect(page.locator('#journey-goal')).to_have_text('消えた案内板を記憶灯で調べる',timeout=15000)
     page.set_viewport_size({'width':390,'height':844})
     page.wait_for_timeout(400)

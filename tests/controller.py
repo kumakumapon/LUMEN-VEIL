@@ -60,6 +60,10 @@ with sync_playwright() as p:
     press(0)
     canvas=page.locator('canvas[data-player-x]')
     expect(canvas).to_be_visible(timeout=20000)
+    expect(page.locator('.conversation')).to_be_visible()
+    press(0)
+    expect(page.locator('.cinematic-dialogue-progress')).to_contain_text('02')
+    press(1)
     x=float(canvas.get_attribute("data-player-x"))
     page.evaluate("pad.axes[0]=.86")
     page.wait_for_function("x=>+document.querySelector('canvas').dataset.playerX>x+.02",arg=x)
@@ -70,18 +74,25 @@ with sync_playwright() as p:
     press(9)
     expect(page.locator("#overlay")).to_be_visible()
     press(1)
-    # Shorten the approach, then use the actual ATB gate and controller input.
+    # Shorten the approach, then use the turn commands and controller input.
     for hotspot in ['sena','sign','to-corridor','ritz']:
         page.evaluate("id=>dispatchEvent(new CustomEvent('lv:hotspot',{detail:{id}}))",hotspot)
+        if hotspot=='sena':press(1)
+        if hotspot=='sign':
+            expect(page.locator('[data-memory-answer="0"]')).to_be_visible()
+            press(0)
+            expect(page.locator('.conversation')).to_be_visible()
+            press(0)
+            page.wait_for_function("document.documentElement.dataset.lastHotspot==='sign'")
     expect(page.locator('#battle-panel')).to_be_visible()
     page.evaluate("window.moves=[];document.querySelector('#commands').addEventListener('click',e=>moves.push(e.target.closest('button').dataset.command))")
     for button in [1,0,2]:
-        page.wait_for_selector('#battle-panel.atb-ready')
+        page.wait_for_selector('#battle-panel [data-command=attack]:enabled')
         press(button)
     assert page.evaluate('moves')==['guard','attack','arts']
     for _ in range(14):
         if not page.locator('#battle-panel').is_visible():break
-        page.wait_for_selector('#battle-panel.atb-ready')
+        page.wait_for_selector('#battle-panel [data-command=attack]:enabled')
         press(3 if page.locator('[data-command=echo]').is_enabled() else 2)
     expect(page.locator('#battle-panel')).to_be_hidden()
     print('Battle commands',page.evaluate('moves'))

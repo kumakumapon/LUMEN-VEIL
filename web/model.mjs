@@ -4,7 +4,7 @@ import { tacticalIntent } from './living.mjs';
 export const SAVE_VERSION = 1;
 export const PARTY = [
   { id: 'noel', name: 'ノエル', role: '運び屋 / 剣', maxHp: 180, maxMp: 48, power: 24, art: '黎明斬' },
-  { id: 'sena', name: 'セナ', role: '記録士 / 術', maxHp: 145, maxMp: 75, power: 19, art: '雷の記述' },
+  { id: 'sena', name: 'セナ', role: '記録士 / 術', maxHp: 145, maxMp: 75, power: 19, art: '記憶読解' },
   { id: 'ritz', name: 'リッツ', role: '整備士 / 技', maxHp: 210, maxMp: 42, power: 22, art: '解体撃' },
 ];
 export const AREAS = {
@@ -60,8 +60,21 @@ export function newGame(difficulty = 'normal') {
     flags: { sena: false, sign: false, ritz: false, lamp: false, key: false, boss: false, escaped: false },
     records: [], party: PARTY.map(h => ({ ...h, hp: h.maxHp, mp: h.maxMp })),
     difficulty, resonance: 0, battle: null,
-    narrative: 'ノエル「……宛名が、消えている。誰に届けるはずだったんだ？」',
+    narrative: '夜明けまでに、この手紙を届ける。約束だけは、まだ覚えている。',
   };
+}
+export function nextGoal(s) {
+  if(s.phase!=='explore')return null;
+  const clue=s.flags.key&&!s.flags.boss?(!s.records.includes('letter')?'letter':!s.records.includes('badge')?'badge':null):null;
+  const id=clue??(!s.flags.sena?'sena':!s.flags.sign?'sign':!s.flags.ritz?'ritz':!s.flags.lamp?'lamp':!s.flags.key?'key':!s.flags.boss?'boss':!s.flags.escaped?'escape':null);
+  if(!id)return null;
+  const area={letter:'harbor',badge:'corridor',sena:'harbor',sign:'harbor',ritz:'corridor',lamp:'corridor',key:'corridor',boss:'vault',escape:'dock'}[id];
+  if(s.area===area)return {area,id};
+  const exit={harbor:'to-corridor',
+    corridor:area==='harbor'?'to-harbor':'to-vault',
+    vault:area==='dock'?'to-dock':'to-corridor',
+    dock:'to-vault',market:'to-harbor',observatory:'to-harbor'}[s.area];
+  return {area:s.area,id:exit};
 }
 export function objective(s) {
   if (!s.flags.sena) return '港にいる記録士に話しかける';
@@ -69,6 +82,8 @@ export function objective(s) {
   if (!s.flags.ritz) return '回廊で整備士を救出する';
   if (!s.flags.lamp) return '整備区画で記憶灯を修復する';
   if (!s.flags.key) return '記憶灯で保管庫の鍵を見つける';
+  if (!s.flags.boss && !s.records.includes('letter')) return '港で手紙を探す';
+  if (!s.flags.boss && !s.records.includes('badge')) return '整備区画で名札を探す';
   if (!s.flags.boss) return '保管庫の守護機「忘鐘」を止める';
   if (!s.flags.escaped) return '船着き場で飛空艇に乗る';
   return '序章クリア — 次の空へ';
@@ -77,17 +92,18 @@ const said = (s, narrative) => ({ ...s, narrative });
 const flag = (s, name, narrative) => said({ ...s, flags: { ...s.flags, [name]: true } }, narrative);
 const record = (s, id, narrative) => said({ ...s, records: s.records.includes(id) ? s.records : [...s.records, id] }, narrative);
 const move = (s, area, narrative) => said({ ...s, area }, narrative);
-const spawn = (s, kind) => {
+const spawn = (s, kind, restored=false) => {
   const boss = kind === 'boss';
-  const hp=boss?({easy:270,normal:360,hard:480}[s.difficulty]??360):105;
+  const hp=boss?({easy:270,normal:340,hard:480}[s.difficulty]??340):140;
   return {
-    ...s, phase: 'battle',
+    ...s, phase: 'battle', resonance:restored?Math.min(100,s.resonance+40):s.resonance,
     battle: {
       kind, name: boss ? '忘鐘 — 無名の守護機' : '灰翼の機械兵',
       hp, maxHp:hp,
-      break: 100, maxBreak: 100, stagger: false, guard: [],
+      restored, break: restored?60:100, maxBreak: 100, stagger: false, guard: [],
       count: 0, actorIndex: 0, lastAction: null,
-      log: boss ? '六手ごとの共鳴鐘撃は全員を襲う。直前の二手で防御すると仲間を守れる。' : '二手ごとに敵が反撃。術技で BREAK を削り切ると、反撃を一度止められる。',
+      intent:tacticalIntent({...s,battle:{kind,hp,maxHp:hp,count:2,guard:[]}}),
+      log: restored?'ミラの名を呼ぶと、装甲にひびが走った。六手目の共鳴鐘撃に注意。':boss ? '六手ごとの共鳴鐘撃は全員を襲う。直前の二手で防御すると仲間を守れる。' : '二手ごとに敵が反撃。術技で BREAK を削り切ると、反撃を一度止められる。',
     },
     narrative: boss ? '忘鐘「──名を、返せ。」' : 'リッツ「そこの人！ 手を貸して！」',
   };
@@ -106,10 +122,10 @@ export function startTrial(state) {
 function trialResult(state) {
   const b=state.battle;
   if(!b?.origin || state.phase!=='battle')return null;
-  const turns=b.count+1;
+  const turns=b.count;
   return {turns, rank:turns<=9?'S':turns<=10?'A':'B'};
 }
-export function interact(state, id) {
+export function interact(state, id, memory=null) {
   if (state.phase !== 'explore') return state;
   const s = state;
   if (!HOTSPOTS[s.area]?.some(p => p.id === id)) return said(s, 'その場所はまだ調べられない。');
@@ -130,7 +146,7 @@ export function interact(state, id) {
     case 'badge': return record(s, 'badge', '錆びた名札には「航海士ミラ」と書かれていた。いつかその名を誰かに届けよう。');
     case 'key': return s.flags.lamp ? flag(s, 'key', '記憶灯の光が壁の隠し溝を照らした。透明だった鍵に輪郭が戻り、保管庫の錠が解ける。') : said(s, '鍵の形が曖昧で、つかむことができない。記憶灯が必要だ。');
     case 'to-vault': return s.flags.key ? move(s, 'vault', '白金の扉が開く。奥から、すべての名を消す鐘の音がした。') : said(s, '保管庫の扉は固く閉ざされている。');
-    case 'boss': return s.flags.boss ? said(s, '忘鐘は沈黙し、文字の消失は止まっている。') : spawn(s, 'boss');
+    case 'boss': return s.flags.boss ? said(s, '忘鐘は沈黙し、文字の消失は止まっている。') : spawn(s, 'boss', !!memory?.restored.includes('mira'));
     case 'to-dock': return s.flags.boss ? move(s, 'dock', s.flags.chart?'三度の灯りを返すため、雲の下へ出航しよう。':`出航前に星図「ミラの航路」を調べられる。必要な記憶　${s.records.length} / 2　（港の手紙・回廊の名札）`) : said(s, '鐘の音が街を満たしている。先に守護機を止めなくては。');
     case 'to-harbor': return move(s, 'harbor', '夜明け前の港へ戻った。');
     case 'chart': return said(s,s.flags.chart?'灯台のある島への航路を記録した。':s.records.length===2?'手紙の消印と名札の傷が重なり、星図になった。':'星図には二つの欠片が必要だ。浮遊港の手紙と整備区画の名札を探そう。');
@@ -159,7 +175,8 @@ export function battleAction(state, command, progress = null) {
     if (hero.mp < 8) { b.log = 'MPが足りない。通常攻撃か防御を選ぼう。'; return s; }
     hero.mp -= 8;
     damage = actorId === 0 ? 32 : actorId === 1 ? 34 : 29;
-    shred = actorId === 2 ? 44 : 34;
+    shred = actorId === 2 ? 55 : actorId === 1 ? 22 : 20;
+    if(actorId===1){b.scanned=true;text += '記憶を読み、この戦闘中の味方の攻撃を強化！';}
     text += `${hero.art}！`;
   } else if (command === 'attack') {
     damage = hero.power;
@@ -168,7 +185,8 @@ export function battleAction(state, command, progress = null) {
   } else if (command === 'guard') {
     b.guard = [...new Set([...b.guard, actorId])];
     hero.mp=Math.min(hero.maxMp,hero.mp+10);
-    text += '身構え、MPを回復。';
+    if(actorId===0)b.cover = actorId;
+    text += actorId===0?'仲間をかばい、次の一撃を引き受ける。':'身構えて次の被害を半減する。';
   } else {
     if (s.resonance < 100 || !b.lastAction) { b.log = '残響には共鳴100と、再演できる直前の味方の技が必要だ。'; return s; }
     s.resonance -= 100;
@@ -183,6 +201,7 @@ export function battleAction(state, command, progress = null) {
   if (damage > 0) {
     if (progress) damage += statsFor(progress, hero.id).power;
     if (b.stagger) damage = Math.round(damage * 1.4);
+    if(b.scanned && command!=='echo')damage=Math.round(damage*1.15);
     b.hp = Math.max(0, b.hp - damage);
     b.break = Math.max(0, b.break - shred);
     text += ` ${damage}ダメージ。`;
@@ -192,11 +211,10 @@ export function battleAction(state, command, progress = null) {
     }
     if (b.break === 0 && !b.stagger) { b.stagger = true; text += ' BREAK！敵がひるんだ。'; }
   }
-  b.count++;
-  b.actorIndex = (actorId + 1) % s.party.length;
+  if(command!=='echo'){b.count++; b.actorIndex = (actorId + 1) % s.party.length;}
   if (b.hp === 0) {
     if(b.origin){
-      const {turns,rank}=trialResult(state);
+      const {turns,rank}=trialResult(s);
       return {...said(b.origin,`残影撃破　RANK ${rank}　·　${turns} 手で鐘を止めた。忘鐘から再挑戦できる。`),trialRank:rank};
     }
     const isBoss = b.kind === 'boss';
@@ -208,14 +226,14 @@ export function battleAction(state, command, progress = null) {
     return s;
   }
   if(b.origin&&b.count>=12)return said(b.origin,'十二の鐘が鳴り響いた。装備を見直して、忘鐘に再挑戦しよう。');
-  // Every second player action invites an enemy action. WAIT pauses time during selection.
-  if (b.count % 2 === 0) {
+  // Every second player action invites an enemy action. Echo is a bonus action.
+  if (command!=='echo' && b.count % 2 === 0) {
     if (b.stagger) {
       text += ' 敵は崩れて行動できない。';
       b.stagger = false;
       b.break = b.maxBreak;
     } else {
-      const plan = tacticalIntent(s);
+      const plan = b.intent || tacticalIntent(s);
       if (!plan) { b.log = text; return s; }
       if(plan.boost){
         const protectedParty=b.guard.length>0;
@@ -227,7 +245,7 @@ export function battleAction(state, command, progress = null) {
         }
         text+=protectedParty?' 仲間を守り、共鳴鐘撃を軽減！':' 共鳴鐘撃が全員を襲った！';
       }else{
-        const victim = plan.target;
+        const victim = Number.isInteger(b.cover)&&s.party[b.cover]?.hp>0?b.cover:plan.target;
         const target = s.party[victim];
         let hit = plan.damage;
         if (progress) hit = Math.max(1, hit - Math.floor(statsFor(progress, target.id).guard * (plan.piercing ? .3 : 1)));
@@ -237,8 +255,9 @@ export function battleAction(state, command, progress = null) {
         text += ` ${b.name}の反撃！${target.name}に${hit}ダメージ。`;
       }
     }
-    b.guard=[];
+    b.guard=[];delete b.cover;
   }
+  if(command!=='echo' && b.count%2===0)b.intent=tacticalIntent({...s,battle:{...b,count:b.count+2,guard:[]}});
   b.log = text;
   if (s.party.every((h, i) => h.hp === 0 || (i === 2 && !s.flags.ritz))) {
     if(b.origin)return said(b.origin,'残影に敗れた。仲間は無事だ。忘鐘から再挑戦できる。');
@@ -251,7 +270,7 @@ export function retryBattle(state) {
   if (state.phase !== 'defeat' || !state.battle) return state;
   const s = structuredClone(state), kind = s.battle.kind;
   s.party = PARTY.map((h, i) => ({ ...h, hp: h.maxHp, mp: h.maxMp }));
-  return spawn({ ...s, battle: null, resonance: 0 }, kind);
+  return spawn({ ...s, battle: null, resonance: 0 }, kind, s.battle.restored);
 }
 // A strict, allowlisted save validator. Reject corrupted data and unknown versions.
 export function parseSave(input) {

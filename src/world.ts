@@ -377,7 +377,7 @@ export class WorldScene extends Phaser.Scene {
         .setOrigin(.5).setDepth(6).setAlpha(done?.7:1);
       name.x=Phaser.Math.Clamp(x,name.width/2+2,w-name.width/2-2);
       this.labels.push({name,y:ly,opacity:name.alpha});
-      const hit=this.add.zone(x,y-lift*.45,Math.max(52,name.width),lift+52).setDepth(7);
+      const hit=this.add.zone(x,y-lift*.45,Math.max(52,name.width),lift+52).setDepth(7).setName(id);
       this.markerObjects.push(ring,dot,name,hit);
       hit.setInteractive({useHandCursor:true});
       hit.on('pointerdown',(_p: Phaser.Input.Pointer,_lx:number,_ly:number,event:Phaser.Types.Input.EventData)=>{
@@ -519,6 +519,15 @@ export class WorldScene extends Phaser.Scene {
     this.selectedSite=null;
     delete this.game.canvas.dataset.selectedSite;
     const w=this.scale.width,h=this.scale.height, x=pointer.x,y=pointer.y;
+    // Immediately after a redraw Phaser may not have registered the new
+    // interactive zones yet. Respect the visible target on that frame too.
+    for(let i=this.markerObjects.length-1;i>=0;i--){
+      const marker=this.markerObjects[i];
+      if(marker instanceof Phaser.GameObjects.Zone&&marker.getBounds().contains(x,y)){
+        this.walkTo({id:marker.name,area:this.state.area});
+        return;
+      }
+    }
     if(y>h*.84) return; // leave the bottom dialogue/scene copy unobstructed
     // Ground taps ALWAYS move. Interaction requires confirmation at the destination.
     this.animateWalk(Phaser.Math.Clamp(x,20,w-20),Phaser.Math.Clamp(y,h*.39,h*.82));

@@ -1,0 +1,37 @@
+.district{display:grid;grid-template-rows:auto minmax(180px,1fr) auto;width:100%;height:100dvh;margin:auto;outline:none;background:#071a2a}
+.loc,.logbook{display:flex;align-items:center;justify-content:space-between;padding:9px 4vw;gap:8px;background:linear-gradient(100deg,#08172a,#173746);border-block:1px solid #baa07385}
+.loc strong{font:normal clamp(18px,2vw,26px) serif;color:#ffde9a;letter-spacing:.14em}
+.loc div,.logbook nav{display:flex;gap:7px}
+.logbook p{margin:0;font-size:16px}
+.logbook small{letter-spacing:.09em}
+.logbook output:empty{display:none}
+.viewport{position:relative;overflow:hidden;touch-action:none;background:linear-gradient(#062337,#164056)}
+.promenade{position:absolute;top:0;left:0;background-size:100% 100%;will-change:transform}
+.promenade canvas{width:100%;height:100%}
+#tide .promenade button{position:absolute;transform:translate(-50%,-50%);font-size:14px;line-height:1.2;min-height:30px;padding:6px 10px;box-shadow:0 3px 8px #05142777;background:#061d30e8;border:1px solid #b2e5ed;white-space:nowrap}
+#tide .promenade .read{border-color:#9cb8b6;color:#c3d9d8}
+.promenade .read:before{content:'✓ '}
+#tide .promenade .portal,#tide .to-story{border-color:#ffd486;color:#ffe39a;background:#382e24f5}
+.promenade .portal:after{content:' ›'}
+.town-dialog{position:absolute;inset:0;z-index:6;background:#00102585;display:grid;place-items:center;overflow:auto}
+.town-dialog section{padding:24px;width:min(92%,510px);background:#0a2032f7;border:1px solid #d7ba82;box-shadow:0 15px 50px #08132388;white-space:pre-line}
+.town-dialog h3{color:#ffe4a7;margin:0}
+.town-dialog section div{display:grid;grid-template-columns:repeat(2,1fr);gap:6px}
+.town-dialog button:only-child{grid-column:1/-1}
+@media(max-width:720px){
+ .logbook{display:grid;padding:9px 12px}
+ .logbook p{font-size:14px}
+ .logbook small{letter-spacing:0;font-size:12px}
+ .logbook nav button{flex:1}
+ #tide .loc button{padding:5px 9px;font-size:13px}
+ .loc strong{letter-spacing:0}
+ .town-dialog section{padding:16px}
+}
+@media(max-height:515px){
+ .loc,.logbook{padding:3px 10px}
+ .logbook p{font-size:12px}
+ .town-dialog section{padding:10px}
+ .town-dialog p{margin:4px 0}
+}
+#tide .promenade .distant:not(:hover,:focus){font-size:0;padding:0;width:32px;border-radius:50%}
+.promenade .distant:before{font-size:15px}

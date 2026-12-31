@@ -30,6 +30,7 @@ with sync_playwright() as p:
             if i==4:pick()
             if i in (2,6):
                 for digit in ('00122' if i==2 else '00111'):pick(int(digit))
+            a.click('.to-story')
             pick()
             if hard and i==0:expect(a.locator('.bars b').first).to_contain_text('110')
             if i==0 and not hard:

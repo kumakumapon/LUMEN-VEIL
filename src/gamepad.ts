@@ -28,6 +28,10 @@ function command(state:GameView|null,b:number){
   const tide=document.querySelector('#tide:not([hidden])');
   if(tide){
     if(b===1||b===9)key('Escape');
+    else if(tide.querySelector('.town-dialog'))menu(tide.querySelector('.town-dialog')!,b);
+    else if(tide.querySelector('.district')){
+      if(b===0)key('e');if(b===2)key('m');if(b===3)key('f');
+    }
     else if(tide.querySelector('.sea-grid')){
       const control=({0:' ',2:'z',3:'q',4:'r',12:'ArrowUp',13:'ArrowDown',14:'ArrowLeft',15:'ArrowRight'} as Record<number,string>)[b];
       if(control)key(control);
@@ -64,7 +68,7 @@ export function pollPad(now:number,state:GameView|null){
   if(!pad){if(held.length)document.body.classList.remove('pad');held=[];return;}
   const down=pad.buttons.map(b=>b.pressed);
   const [x,y]=pad.axes;
-  const field=state?.phase==='explore'&&!document.querySelector('dialog[open],body.flying');
+  const field=!!document.querySelector('.district:not(:has(.town-dialog))')||(state?.phase==='explore'&&!document.querySelector('dialog[open],body.flying'));
   if(field){
     const m=Math.hypot(x,y);
     if(m>.24){

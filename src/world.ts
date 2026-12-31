@@ -1,3 +1,5 @@
+import {perform,stopAction,warmPoses} from '../web/choreography.mjs';
+import {walkingSheet,crew,frames,cellW,cellH} from '../web/stride.mjs';
 import {stick} from './gamepad';
 import { assetUrl } from '../web/asset-url.mjs';
 import Phaser from 'phaser';
@@ -37,12 +39,16 @@ export class WorldScene extends Phaser.Scene {
   private paintedAtlases = new Set<FieldActor>();
   private atlasKeys = new Map<FieldActor,string>();
   private spriteFrame(id:FieldActor,dir:Facing,frame:number):{key:string;frame?:string}{
+    if(crew.includes(id)&&this.textures.exists('stride-'+id)){
+      return {key:'stride-'+id,frame:dir+'-'+(frame===0?frames:frame-1)};
+    }
     return this.loadedAtlases.has(id)
       ?{key:this.atlasKeys.get(id)!,frame:dir+'-'+frame}
       :{key:fieldTextureKey(id,dir,frame)};
   }
   private fieldScale(id:FieldActor,small:boolean):number{
     // Atlases use 256×384 frames; the fallback canvas is 160×224.
+    if(this.textures.exists('stride-'+id))return small?.40:.56;
     return this.loadedAtlases.has(id)?(small?.215:.29):(small?.34:.44);
   }
   private avatarShadows: Phaser.GameObjects.Ellipse[] = [];
@@ -104,6 +110,8 @@ export class WorldScene extends Phaser.Scene {
     };
   }
   preload(): void {
+    this.load.image('rig',assetUrl('field/rig.webp'));
+    warmPoses();
     for(const name of ['ship','cloud'])this.load.image('sky-'+name,assetUrl('flight/'+name+'.webp'));
     for (const [area,name] of Object.entries(ASSET_NAMES)) this.load.image(name, assetUrl('field/'+area+'.webp'));
     for(const prop of ['cargo','chest','lamp','warden','desk','globe','flowers','gears'])this.load.image(prop,assetUrl('field/'+prop+'.webp'));
@@ -134,6 +142,15 @@ export class WorldScene extends Phaser.Scene {
     }
     this.registerSpriteAtlases();
     this.generateAnimatedFieldSprites();
+    if(this.textures.exists('rig')){
+      const atlas=this.textures.get('rig').getSourceImage() as HTMLImageElement;
+      crew.forEach((id,index)=>{
+        const sheet=walkingSheet(atlas,index);
+        const texture=this.textures.addCanvas('stride-'+id,sheet);
+        for(const [row,dir] of FACINGS.entries())for(let i=0;i<=frames;i++)
+          texture?.add(dir+'-'+i,0,i*cellW,row*cellH,cellW,cellH);
+      });
+    }
     for (const k of ['W', 'A', 'S', 'D', 'UP', 'DOWN', 'LEFT', 'RIGHT']) {
       const key = this.input.keyboard?.addKey(Phaser.Input.Keyboard.KeyCodes[k as keyof typeof Phaser.Input.Keyboard.KeyCodes], false);
       if (key) this.keys.push(key);
@@ -214,6 +231,7 @@ export class WorldScene extends Phaser.Scene {
     }
   }
   private wipe(): void {
+    stopAction(this.game.canvas.parentElement);
     this.waypoints=[];this.speed=0;
     for (const obj of [...this.sceneObjects, ...this.markerObjects]) obj.destroy();
     this.sceneObjects = []; this.markerObjects = []; this.labels=[]; this.avatars = []; this.avatarShadows=[]; this.npcActors=[]; this.battleActors=[]; this.bg = null; this.foe = null;
@@ -416,7 +434,7 @@ export class WorldScene extends Phaser.Scene {
       const pos=SITES[area][id];if(!pos)continue;
       const texture=this.spriteFrame(id,'down',0);
       const sprite=this.track(this.add.sprite(pos.x*w,pos.y*h,texture.key,texture.frame).setOrigin(.5,this.paintedAtlases.has(id)?352/384:1).setDepth(3+pos.y));
-      sprite.setScale(this.loadedAtlases.has(id)?(w<550?.25:.33):(w<550?.325:.395));
+      sprite.setScale(this.textures.exists('stride-'+id)?this.fieldScale(id,w<550):this.loadedAtlases.has(id)?(w<550?.25:.33):(w<550?.325:.395));
       sprite.setInteractive({useHandCursor:true});
       sprite.on('pointerdown',(_pointer:Phaser.Input.Pointer,_x:number,_y:number,event:Phaser.Types.Input.EventData)=>{
         event.stopPropagation();this.walkTo({id,area});
@@ -550,7 +568,8 @@ export class WorldScene extends Phaser.Scene {
     const before=this.strides.get(sprite)??0;
     const stride=member<0?distance:before+(moving?Math.hypot(dx,dy):0);
     this.strides.set(sprite,stride);
-    const interval=member<0?6:(this.scale.width<550?28:39)*(member===1?.94:1);
+    const rig=this.textures.exists('stride-'+id);
+    const interval=rig?58*sprite.scaleX:member<0?6:(this.scale.width<550?28:39);
     const phase=stride/interval;
     if(member===0&&Math.floor(phase)>Math.floor(before/interval))
       this.playCue(['corridor','dock'].includes(this.state!.area)?'metalStep':'step');
@@ -558,12 +577,12 @@ export class WorldScene extends Phaser.Scene {
     // leads with the other. Use 0 as the passing pose twice per gait.
     const contact=Math.floor(phase*2)%4;
     const side=(facing==='left'||facing==='right')&&this.paintedAtlases.has(id as FieldActor);
-    const frame=moving&&!this.reducesMotion?(side?[0,1,0,2][contact]:contact):0;
+    const frame=moving&&!this.reducesMotion?(rig?1+Math.floor(phase*frames/2)%frames:side?[0,1,0,2][contact]:contact):0;
     const texture=this.spriteFrame(id as FieldActor,facing,frame);
     if((sprite.texture.key!==texture.key||sprite.frame.name!==String(texture.frame))&&this.textures.exists(texture.key))
       sprite.setTexture(texture.key,texture.frame);
-    const lift=moving&&!this.reducesMotion?.022*Math.cos(phase*Math.PI)**2:0;
-    sprite.setOrigin(.5,(this.paintedAtlases.has(id as FieldActor)?352/384:1)+lift);
+    const lift=!rig&&moving&&!this.reducesMotion?.022*Math.cos(phase*Math.PI)**2:0;
+    sprite.setOrigin(.5,(rig||this.paintedAtlases.has(id as FieldActor)?352/384:1)+lift);
     if(id==='noel'){
       this.game.canvas.dataset.heroFacing=facing;
       this.game.canvas.dataset.gait=String(frame);
@@ -640,6 +659,12 @@ export class WorldScene extends Phaser.Scene {
     const w=this.scale.width,h=this.scale.height;
     const from=this.battleActors.find(a=>a.heroId===this.state?.party[activeHero(this.state)??-1]?.id)?.sprite;
     if(!from)return;
+    const objects=this.battleActors.flatMap(({heroId,sprite})=>{
+      if((command!=='echo'&&sprite!==from)||!this.state?.party.find(h=>h.id===heroId)?.hp)return [];
+      return [{id:crew.indexOf(heroId),x:sprite.x,y:sprite.y,h:sprite.displayHeight,
+        hide:()=>{sprite.setVisible(false);return ()=>{if(sprite.active)sprite.setVisible(true);};}}];
+    });
+    const impact=()=>{
     const color=command==='arts'?0x92c8ff:command==='echo'?0xa7f6ef:0xffd4a4;
     const fade=(obj:Phaser.GameObjects.GameObject,props:object,duration:number,delay=0)=>{
       this.transient.add(obj);
@@ -697,7 +722,7 @@ export class WorldScene extends Phaser.Scene {
           fade(shard,{x:x+r*1.4*Math.cos(angle),y:y+r*Math.sin(angle),angle:i*85,alpha:0},500);
         }
       }
-      this.tweens.add({targets:from,x:from.x-Math.min(w*.065,68),duration:115,yoyo:true,ease:'Cubic.easeOut'});
+      this.playCue('impact');
       if(this.foe)this.tweens.add({targets:this.foe,x:x-10,duration:72,yoyo:true});
       for(let i=0;i<11;i++){
         const angle=i*2.4,r=42+i*5;
@@ -709,6 +734,9 @@ export class WorldScene extends Phaser.Scene {
       fade(ward,{scale:1.7,alpha:0},350);
     }
     if(broke||won)this.cameras.main.shake(105,.002);
+    };
+    if(this.reducesMotion){impact();return;}
+    perform(this.game.canvas.parentElement,objects,command,[],impact);
   }
   private nearestInteractable(): {id:string;name:string} | null {
     if(!this.state||this.state.phase!=='explore'||!this.avatars[0]||this.isWalking)return null;

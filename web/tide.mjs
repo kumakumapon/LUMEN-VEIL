@@ -157,6 +157,12 @@ export function installTide(inherit){
     if(root.hidden||e.metaKey||e.ctrlKey||e.altKey)return;
     e.stopImmediatePropagation();
     const k=e.key.toLowerCase();
+    const town=root.querySelector('.district');
+    if(town){
+      if(k==='tab')return;
+      if(k==='enter'&&e.target?.tagName==='BUTTON'&&!town.querySelector('.town-dialog'))return;
+      e.preventDefault();town.handleKey(k,e.repeat);return;
+    }
     if(k==='escape'){e.preventDefault();close();return;}
     if(!root.querySelector('.sea-grid')){
       if(/^[1234]$/.test(k)&&root.querySelector('.moves')){

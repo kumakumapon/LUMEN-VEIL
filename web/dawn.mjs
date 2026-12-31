@@ -175,7 +175,7 @@ export function journey({root,log,save,close,button,count,music,first,warning}){
         const enemy=q('.adversary');
         const motion=hit.foe?[{filter:'brightness(2)',translate:'-6% 0'},{translate:'0 0'}, {translate:hit.taken?'15% 0':'0 0'},{translate:'0 0'}]:
           [{filter:'brightness(1.7)'},{opacity:0,filter:'brightness(2) blur(8px)',translate:'0 -18%'}];
-        enemy.animate(motion,{duration:hit.foe?390:630,fill:'forwards'});
+        enemy.animate(motion,{duration:hit.foe?390:630,fill:hit.foe?'none':'forwards'});
         if(hit.taken)for(const actor of stage.querySelectorAll('.ally')){
           actor.animate([{translate:'0 0'},{translate:'9% 0',filter:'brightness(1.4) sepia(1)'},{translate:'0 0'}],{delay:166,duration:235});
         }

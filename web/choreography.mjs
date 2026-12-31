@@ -29,7 +29,8 @@ export function perform(stage,actors,command,targets,impact){
     const {id,x,y,h,hide}=actor;
     const size=Math.min(field.height*.82,h*1.18,field.width*.43);
     const mage=id===1||defend;
-    const travel=mage?field.width*.054:Math.max(0,x-field.width*(id===2?.40:.412));
+    const landing=echo?(id===2?.505:.355):(id===2?.40:.412);
+    const travel=mage?field.width*.054:Math.max(0,x-field.width*landing);
     const figure=document.createElement('div');figure.className='performer';
     Object.assign(figure.style,{left:x+'px',top:y+'px',height:size+'px',width:size*512/450+'px'});
     layer.append(figure);
@@ -40,7 +41,8 @@ export function perform(stage,actors,command,targets,impact){
     show(0);
     const high=mage?0:size*(id===2?.29:.16);
     const advance=[0,-travel*.08,-travel*.55,-travel,-travel,-travel*.52,0];
-    const rise=[0,0,-high,0,0,-high*.36,0];
+    const lift=echo&&id===0?field.height*.13:0;
+    const rise=[0,0,-high-lift,-lift,-lift,-high*.36,0];
     const offsets=[0,.12,.32,.45,.66,.84,1];
     figure.animate(advance.map((dx,j)=>({translate:dx+'px '+rise[j]+'px',offset:offsets[j]})),
       {duration:610,easing:'linear',fill:'forwards'});

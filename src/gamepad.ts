@@ -29,7 +29,7 @@ function command(state:GameView|null,b:number){
   if(tide){
     if(b===1||b===9)key('Escape');
     else if(tide.querySelector('.sea-grid')){
-      const control=({0:' ',2:'z',4:'r',12:'ArrowUp',13:'ArrowDown',14:'ArrowLeft',15:'ArrowRight'} as Record<number,string>)[b];
+      const control=({0:' ',2:'z',3:'q',4:'r',12:'ArrowUp',13:'ArrowDown',14:'ArrowLeft',15:'ArrowRight'} as Record<number,string>)[b];
       if(control)key(control);
     }else menu(tide,b);
     return;

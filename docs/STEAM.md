@@ -1,4 +1,4 @@
-# LUMEN VEIL 0.3.0 販売前の検証手順
+# LUMEN VEIL 0.4.0 販売前の検証手順
 
 ## 単体版
 
@@ -19,7 +19,7 @@ python scripts/package-desktop.py win32
 python scripts/package-desktop.py linux
 ```
 
-desktop-out の各実行ファイルに --self-test を付けると、独立した一時プロファイルで起動し、後日譚・第一章・序章の順に操作を確認して終了します。CI の Linux ヘッドレス起動フラグは配布用の起動オプションに含めません。
+desktop-out の各実行ファイルに --self-test を付けると、独立した一時プロファイルで起動し、後日譚・第一章・第二章・序章の順に操作を確認して終了します。CI の Linux ヘッドレス起動フラグは配布用の起動オプションに含めません。
 
 ## Steamworks に接続する場合
 

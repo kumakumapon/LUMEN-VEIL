@@ -53,10 +53,19 @@ else {
         document.querySelector('.sea-grid button:nth-child(2)').click();
         if(!document.querySelector('.sea-life').textContent.includes('1手'))throw Error('tide input');
         document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}));
+        // A v0.3 clear in the disposable profile exercises embedded sequel artwork.
+        localStorage.setItem('lv-tide',JSON.stringify({ending:0,legs:['111122333122','000001122110','33011000000233033','330011411000011','1411141000033333040111111'].map((path,i)=>({path,g:+!!i}))}));
+        document.querySelector('#title-tide').click();
+        document.querySelector('#tide article button').click();
+        document.querySelector('.answers button').click();
+        await wait(()=>document.querySelector('.adversary')?.naturalWidth>0);
+        document.querySelector('.moves button').click();
+        if(!document.querySelector('.forecast').textContent.includes('2手目'))throw Error('sequel input');
+        document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}));
         document.querySelector('#btn-start').click();
         document.querySelector('#btn-close').click();
         await wait(()=>document.querySelector('canvas')?.dataset.spriteSource==='painted-atlas');
-        return 'PASS desktop launch, isolated renderer, flight, tide and harbor';
+        return 'PASS desktop launch, isolated renderer, flight, tide, dawn and harbor';
       })()`);
       console.log(result);app.exit(0);
     }

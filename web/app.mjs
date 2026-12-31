@@ -1,3 +1,4 @@
+import {inheritance} from './dawn-model.mjs';
 import {installArchive} from './archive.mjs';
 import {installTide} from './tide.mjs';
 import {unlock} from './awards.mjs';
@@ -709,19 +710,21 @@ document.addEventListener('keydown', event => {
     buttons[(current + buttons.length + direction) % buttons.length].focus(); event.preventDefault();
   }
 });
+let departure=inheritance();
 try {
   const existing = await loadGame();
+  if(existing)departure=inheritance(existing,await loadProgress(),await loadLiving());
   saved = !!existing;
   notice(saved ? '保存された記憶があります。「続きから」で再開できます。' : '記憶は、この端末に保存されます。');
 } catch (e) { notice(`保存領域を確認できません：${e.message}`, true); }
 persistSettings();
 render();
 installFlight(()=>state,()=>settings);
-document.documentElement.dataset.lumenReady = 'true';
-
-installTide();
+installTide(()=>state?inheritance(state,progress,living):departure);
 installArchive({modal,write:importAdventure,read:async()=>{
   await saveQueue;
   const s=state??await loadGame();
   return s?JSON.parse(exportAdventure(s,state?progress:await loadProgress(),state?living:await loadLiving())):null;
 }});
+
+document.documentElement.dataset.lumenReady='true';

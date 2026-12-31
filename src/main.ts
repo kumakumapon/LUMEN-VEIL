@@ -5,6 +5,7 @@ import type { GameEvent, GameView, Settings } from './types';
 import './styles.css';
 import './flight.css';
 import './journey.css';
+import './tide.css';
 
 // Instantiate presentation layers *before* the original app begins emitting state.
 // Neither renderer, ATB nor audio ever mutate the saved v1 model.

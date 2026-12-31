@@ -1,3 +1,4 @@
+import {unlock} from './awards.mjs';
 import {express,course,acts,arrows,crew,fly,inspect,land,replay,routes,restore,freshLog} from './routes.mjs';
 import {assetUrl} from './asset-url.mjs';
 import {setDialoguePortrait} from './dialogue-art.mjs';
@@ -212,6 +213,7 @@ export function installFlight(getState,settings){
   }
   function arrive(){
     if(daily){
+      if(state.saved&&state.turn===daily.par)unlock('LV_EXPRESS');
       cue(state.saved?'victory':'fail');
       daily.path='';save();
       const title=!state.saved?'救助信号が残っている':state.turn===daily.par?'金の消印':'速達便、到着';
@@ -233,6 +235,7 @@ export function installFlight(getState,settings){
   function finale(){
     setSky(2);log.complete=true;save();
     const all=count(log)===12;
+    if(all)unlock('LV_RESCUE');
     const marks=all?`<div class="postmarks" aria-label="十二人の消印">${routes.map((r,i)=>
       `<span style="--delay:${i*.115}s;--turn:${(i*17)%25-12}deg">✦<br>${mapName(i)}</span>`).join('')}</div>
       <div class="last-letter"><b>ノエルへ</b>

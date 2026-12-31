@@ -25,6 +25,15 @@ function menu(scope:Element,button:number){
   items[i<0?0:(i+step+items.length)%items.length]?.focus();
 }
 function command(state:GameView|null,b:number){
+  const tide=document.querySelector('#tide:not([hidden])');
+  if(tide){
+    if(b===1||b===9)key('Escape');
+    else if(tide.querySelector('.sea-grid')){
+      const control=({0:' ',2:'z',4:'r',12:'ArrowUp',13:'ArrowDown',14:'ArrowLeft',15:'ArrowRight'} as Record<number,string>)[b];
+      if(control)key(control);
+    }else menu(tide,b);
+    return;
+  }
   const flight=document.getElementById('flight')!;
   if(!flight.hidden){
     if(b===1||b===9){key('Escape');return;}
@@ -70,7 +79,7 @@ export function pollPad(now:number,state:GameView|null){
   }
   for(const b of [0,1,2,3,4,9,12,13,14,15]){
     if(!down[b]||(field&&b>=12))continue;
-    if(held[b]&&(b<12||now<repeat||document.querySelector('body.flying #flight[data-mode=board]')))continue;
+    if(held[b]&&(b<12||now<repeat||document.querySelector('body.flying #flight[data-mode=board],.sea-grid')))continue;
     repeat=now+(held[b]?155:410);
     document.body.classList.add('pad');
     command(state,b);break;

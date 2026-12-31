@@ -21,6 +21,8 @@ jobs:
         run: npm ci --no-audit --no-fund
       - name: Check game model
         run: npm test
+      - name: Exercise battle tactics
+        run: node scripts/balance.mjs
       - name: Build relative-path site
         run: npm run build
       - name: Verify publish directory
@@ -62,6 +64,8 @@ jobs:
           python tests/portable.py
       - name: Play the rescue campaign and daily express
         run: python tests/flight.py
+      - name: Play chapter one and restore archives
+        run: python tests/tide.py
       - name: Upload browser screenshots
         if: always()
         uses: actions/upload-artifact@v4
@@ -69,9 +73,38 @@ jobs:
           name: chapter-zero-browser-shots
           path: screenshots/
           if-no-files-found: ignore
+  desktop:
+    strategy:
+      matrix:
+        include:
+          - os: windows-latest
+            target: win32
+          - os: ubuntu-24.04
+            target: linux
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: npm ci --no-audit --no-fund
+      - run: npm run portable
+      - run: python scripts/package-desktop.py ${{ matrix.target }}
+      - name: Launch Windows desktop
+        if: runner.os == 'Windows'
+        run: |
+          $game = Start-Process -PassThru -Wait -FilePath .\desktop-out\LumenVeil-win32-x64\LumenVeil.exe -ArgumentList '--self-test'
+          exit $game.ExitCode
+      - name: Launch Linux desktop
+        if: runner.os == 'Linux'
+        run: timeout 90s desktop-out/LumenVeil-linux-x64/LumenVeil --ozone-platform=headless --disable-gpu --no-sandbox --self-test
   deploy:
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-    needs: [test-build, e2e]
+    needs: [test-build, e2e, desktop]
     runs-on: ubuntu-latest
     permissions:
       pages: write

@@ -32,7 +32,7 @@ const charts: Record<Mood,[number,number[]]>={
   dock:[.328,[-45,36,43,41,36,-40,41,43]],
   ending:[.372,[36,43,-45,41,-38,-40,41,36]]
 };
-const sky:Mood[]=['sun','squall','stars'];
+const sky:Mood[]=['sun','squall','stars','battle'];
 export class OriginalScore {
   private context: AudioContext | null = null;
   private master: GainNode | null = null;
@@ -151,6 +151,7 @@ export class OriginalScore {
   effect(name:string):void{
     if(!this.context||this.context.state!=='running'||this.volume<=0||this.isHidden)return;
     const now=this.context.currentTime+.005;
+    if(name==='metalStep'){this.play(760,now,.077,.024,'triangle');name='step';}
     if(['impact','bump','step','attack'].includes(name)&&this.master){
       const soft=name==='step'||name==='bump';
       const duration=soft?.064:.18;

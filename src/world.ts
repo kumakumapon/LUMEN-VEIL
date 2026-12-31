@@ -59,7 +59,9 @@ export class WorldScene extends Phaser.Scene {
   };
   private isWalking = false;
   private reducesMotion = false;
-  private stride = 0;
+  private strides=new WeakMap<Phaser.GameObjects.Sprite,number>();
+  private waypoints:Point[]=[];
+  private speed=0;
   private lastBump = -Infinity;
   private trail:Point[]=[];
   private playCue(name:string):void{
@@ -75,7 +77,7 @@ export class WorldScene extends Phaser.Scene {
   private interactCallback: () => void;
   private proximityId: string | null = null;
   private selectedSite:string|null=null;
-  private walkGeneration = 0;
+
   private lastFieldPosition: { area: Area; x: number; y: number } | null = null;
   private drawnArea: Area | null = null;
   private drawnSize = { width: 960, height: 420 };
@@ -87,7 +89,7 @@ export class WorldScene extends Phaser.Scene {
     this.cancelCallback = () => {
       this.selectedSite=null;
       delete this.game.canvas.dataset.selectedSite;
-      this.walkGeneration++;
+      this.waypoints=[];this.speed=0;
       if(this.state?.phase==='explore')this.avatars.forEach(a=>this.tweens.killTweensOf(a));
       this.isWalking=false;
     };
@@ -212,11 +214,11 @@ export class WorldScene extends Phaser.Scene {
     }
   }
   private wipe(): void {
-    this.walkGeneration++;
+    this.waypoints=[];this.speed=0;
     for (const obj of [...this.sceneObjects, ...this.markerObjects]) obj.destroy();
     this.sceneObjects = []; this.markerObjects = []; this.labels=[]; this.avatars = []; this.avatarShadows=[]; this.npcActors=[]; this.battleActors=[]; this.bg = null; this.foe = null;
     this.transient.forEach(obj=>obj.destroy());this.transient.clear();
-    this.trail=[];this.stride=0;
+    this.trail=[];
     this.tweens.killAll(); this.isWalking = false;
     this.proximityId=null;this.selectedSite=null;
     delete this.game.canvas.dataset.selectedSite;
@@ -264,6 +266,12 @@ export class WorldScene extends Phaser.Scene {
     if(!this.reducesMotion&&['harbor','dock','observatory'].includes(area)){
       const night=area==='observatory';
       const center=area==='harbor'?.51:night?.73:.38;
+      // The lower cloud bank drifts more slowly below the distant airship.
+      if(this.textures.exists('sky-cloud')){
+        const mist=this.track(this.add.image(w*center,h*.28,'sky-cloud').setDepth(.4));
+        mist.setDisplaySize(w*.65,h*.22).setAlpha(night?.09:.17).setTint(night?0x719ee2:0xd6efff);
+        this.tweens.add({targets:mist,x:w*(center-.12),duration:67000,yoyo:true,repeat:-1,ease:'Sine.easeInOut'});
+      }
       for(const [key,size,alt,range,duration] of [['sky-cloud',.31,.14,.19,46000],['sky-ship',.052,.106,.09,23000]] as const){
         if(!this.textures.exists(key))continue;
         const item=this.track(this.add.image(w*(center-range),h*alt,key).setDepth(.5));
@@ -392,7 +400,8 @@ export class WorldScene extends Phaser.Scene {
       if(avatar&&shadow){
         const outdoor=['market','harbor','dock'].includes(this.state?.area??'');
         shadow.setPosition(avatar.x-(outdoor?10:0),avatar.y+1).setRotation(outdoor?-.21:0);
-        shadow.setScale(outdoor?1.42:1,1);
+        const lift=Math.max(0,avatar.originY-(this.paintedAtlases.has(['noel','sena','ritz'][i] as FieldActor)?352/384:1));
+        shadow.setScale((outdoor?1.42:1)*(1-lift*3),1-lift*4);
         avatar.setDepth(3+avatar.y/this.scale.height);
       }
     }
@@ -537,28 +546,35 @@ export class WorldScene extends Phaser.Scene {
     const facing=facingFromDelta(dx,dy,last);
     this.facingBySprite.set(sprite,facing);
     const member=this.avatars.indexOf(sprite);
-    const phase=member>=0?this.stride/(this.scale.width<550?15:23.5)+member*.63:distance/Math.max(5,sprite.displayHeight*.055);
-    const sideways=(facing==='left'||facing==='right')&&this.paintedAtlases.has(id as FieldActor);
-    // Side views have a second extended stride at frame 2. Pass feet
-    // beneath the hips between contacts, rather than sliding both boots.
-    const cycle=sideways?[0,2,1,1,0,2,3,3]:[0,0,1,1,2,2,3,3];
-    const frame=moving&&!this.reducesMotion?cycle[Math.floor(phase*2)%8]:0;
+    // One cycle is two steps. Followers can stop or reverse independently.
+    const before=this.strides.get(sprite)??0;
+    const stride=member<0?distance:before+(moving?Math.hypot(dx,dy):0);
+    this.strides.set(sprite,stride);
+    const interval=member<0?6:(this.scale.width<550?28:39)*(member===1?.94:1);
+    const phase=stride/interval;
+    if(member===0&&Math.floor(phase)>Math.floor(before/interval))
+      this.playCue(['corridor','dock'].includes(this.state!.area)?'metalStep':'step');
+    // Side atlas 1 and 3 both lead with the same boot. Frame 2
+    // leads with the other. Use 0 as the passing pose twice per gait.
+    const contact=Math.floor(phase*2)%4;
+    const side=(facing==='left'||facing==='right')&&this.paintedAtlases.has(id as FieldActor);
+    const frame=moving&&!this.reducesMotion?(side?[0,1,0,2][contact]:contact):0;
     const texture=this.spriteFrame(id as FieldActor,facing,frame);
     if((sprite.texture.key!==texture.key||sprite.frame.name!==String(texture.frame))&&this.textures.exists(texture.key))
       sprite.setTexture(texture.key,texture.frame);
-    const lift=moving&&!this.reducesMotion?.018*Math.cos((phase-.2)*Math.PI/2)**2:0;
+    const lift=moving&&!this.reducesMotion?.022*Math.cos(phase*Math.PI)**2:0;
     sprite.setOrigin(.5,(this.paintedAtlases.has(id as FieldActor)?352/384:1)+lift);
-    if(id==='noel')this.game.canvas.dataset.heroFacing=facing;
+    if(id==='noel'){
+      this.game.canvas.dataset.heroFacing=facing;
+      this.game.canvas.dataset.gait=String(frame);
+    }
   }
   // Follow the actual route, including turns around cargo, at a fixed distance.
-  private advanceParty(oldX:number,oldY:number,time:number):void{
+  private advanceParty(oldX:number,oldY:number):void{
     const lead=this.avatars[0],dx=lead.x-oldX,dy=lead.y-oldY;
     const travel=Math.hypot(dx,dy);
     if(travel<.01)return;
     const spacing=this.scale.width<550?30:47;
-    const previous=this.stride;
-    this.stride+=travel;
-    if(Math.floor(previous/spacing)!==Math.floor(this.stride/spacing))this.playCue('step');
     this.setFieldFrame(lead,'noel',0,true,dx,dy);
     if(!this.trail.length||Math.hypot(lead.x-this.trail[0].x,lead.y-this.trail[0].y)>2)
       this.trail.unshift({x:lead.x,y:lead.y});
@@ -568,7 +584,7 @@ export class WorldScene extends Phaser.Scene {
       while(index<this.avatars.length&&distance+length>=index*spacing){
         const sprite=this.avatars[index],t=(index*spacing-distance)/Math.max(.01,length);
         const x=Phaser.Math.Linear(a.x,b.x,t),y=Phaser.Math.Linear(a.y,b.y,t);
-        this.setFieldFrame(sprite,index===1?'sena':'ritz',time,true,x-sprite.x,y-sprite.y);
+        this.setFieldFrame(sprite,index===1?'sena':'ritz',0,Math.hypot(x-sprite.x,y-sprite.y)>.01,x-sprite.x,y-sprite.y);
         sprite.setPosition(x,y);
         index++;
       }
@@ -591,25 +607,33 @@ export class WorldScene extends Phaser.Scene {
       window.dispatchEvent(new CustomEvent('lv:navigation-feedback',{detail:{message:'そこには進めません。別の場所をタップしてください。'}}));
       return;
     }
-    this.walkGeneration++;
-    const generation=this.walkGeneration;
-    this.tweens.killTweensOf(lead);
+    this.waypoints=route.map(p=>({x:p.x*w,y:p.y*h}));
     this.isWalking=true;
     this.updateProximity();
-    const move=(index:number):void=>{
-      if(generation!==this.walkGeneration)return;
-      if(!this.state||this.state.phase!=='explore'||this.state.area!==area){this.isWalking=false;return;}
-      if(index>=route.length){this.isWalking=false;this.avatars.forEach((s,i)=>this.setFieldFrame(s,['noel','sena','ritz'][i],this.time.now,false));this.updateProximity();return;}
-      const point=route[index], px=point.x*w,py=point.y*h;
-      const distance=Phaser.Math.Distance.Between(lead.x,lead.y,px,py);
-      const duration=this.reducesMotion?25:Math.max(30,distance*3.3);
-      let fromX=lead.x,fromY=lead.y;
-      this.tweens.add({targets:lead,x:px,y:py,duration,ease:'Linear',onUpdate:()=>{
-        this.advanceParty(fromX,fromY,this.time.now);
-        fromX=lead.x;fromY=lead.y;
-      },onComplete:()=>move(index+1)});
-    };
-    move(0);
+  }
+  private followRoute(lead:Phaser.GameObjects.Sprite,delta:number):void{
+    const x=lead.x,y=lead.y;
+    const dt=Math.min(delta,50);
+    const end=this.waypoints.at(-1)!;
+    const remaining=Math.hypot(lead.x-end.x,lead.y-end.y);
+    this.speed=Math.min(this.speed+.004*dt,.32,Math.max(.10,Math.sqrt(remaining*.005)));
+    let budget=this.reducesMotion?Infinity:dt*this.speed;
+    while(this.waypoints.length&&budget>0){
+      const p=this.waypoints[0],dx=p.x-lead.x,dy=p.y-lead.y,len=Math.hypot(dx,dy);
+      if(len<=budget){
+        lead.setPosition(p.x,p.y);
+        this.waypoints.shift();
+        budget-=len;
+      }else{
+        lead.setPosition(lead.x+dx*budget/len,lead.y+dy*budget/len);
+        break;
+      }
+    }
+    this.advanceParty(x,y);
+    if(!this.waypoints.length){
+      this.isWalking=false;this.speed=0;
+      this.updateProximity();
+    }
   }
   private combatEffect({command,broke,won,damage,hits}:{command:Command;broke:boolean;won:boolean;damage:number;hits:number[]}):void {
     if(this.state?.phase!=='battle')return;
@@ -639,7 +663,40 @@ export class WorldScene extends Phaser.Scene {
     });
     if(broke)this.playCue('break');
     if(this.reducesMotion)return;
+    const streak=(ax:number,ay:number,bx:number,by:number,tint:number,delay:number)=>{
+      const ray=this.add.rectangle(ax,ay,Math.hypot(bx-ax,by-ay),4,tint)
+        .setOrigin(0,.5).setRotation(Math.atan2(by-ay,bx-ax)).setDepth(19).setScale(0,1);
+      this.tweens.add({targets:ray,scaleX:1,duration:105,delay,ease:'Cubic.easeOut'});
+      fade(ray,{alpha:0,scaleY:.1},175,delay+105);
+    };
+    hits.forEach((hit,i)=>{
+      const target=this.battleActors[i]?.sprite;
+      if(!hit||!target)return;
+      streak(x,y,target.x,target.y-target.displayHeight*.53,0xff8465,85);
+      const pulse=this.add.circle(target.x,target.y-target.displayHeight*.53,20,0xff8250,.28)
+        .setStrokeStyle(3,0xffcd8d).setDepth(20).setScale(0);
+      fade(pulse,{scale:2.4,alpha:0},250,175);
+    });
     if(damage){
+      const r=Math.min(w*.115,h*.205);
+      if(command==='echo'){
+        for(let i=0;i<3;i++){
+          const ring=this.add.circle(x,y,r,0,0).setStrokeStyle(3,0x9dffee).setScale(.08).setDepth(18);
+          fade(ring,{scale:1+i*.28,alpha:0},430,i*65);
+        }
+      }else if(command==='arts'){
+        const glyph=this.add.star(x,y,6,r*.48,r,0x769df9,.23).setStrokeStyle(2,0xeffaff)
+          .setScale(.25).setDepth(18);
+        fade(glyph,{scale:1.35,angle:100,alpha:0},535);
+        streak(from.x,from.y-from.displayHeight*.6,x,y,color,0);
+      }else streak(x+r,y-r,x-r,y+r,0xffefad,30);
+      if(broke){
+        for(let i=0;i<8;i++){
+          const angle=i*Math.PI/4;
+          const shard=this.add.triangle(x,y,0,0,14,4,6,32,0xf7dd91).setDepth(21);
+          fade(shard,{x:x+r*1.4*Math.cos(angle),y:y+r*Math.sin(angle),angle:i*85,alpha:0},500);
+        }
+      }
       this.tweens.add({targets:from,x:from.x-Math.min(w*.065,68),duration:115,yoyo:true,ease:'Cubic.easeOut'});
       if(this.foe)this.tweens.add({targets:this.foe,x:x-10,duration:72,yoyo:true});
       for(let i=0;i<11;i++){
@@ -651,7 +708,7 @@ export class WorldScene extends Phaser.Scene {
       const ward=this.add.circle(from.x,from.y-h*.18,32,0xf0d59d,.12).setStrokeStyle(2,0xf0d59d,.8).setDepth(20);
       fade(ward,{scale:1.7,alpha:0},350);
     }
-    if(broke||won)this.cameras.main.flash(120,190,235,220);
+    if(broke||won)this.cameras.main.shake(105,.002);
   }
   private nearestInteractable(): {id:string;name:string} | null {
     if(!this.state||this.state.phase!=='explore'||!this.avatars[0]||this.isWalking)return null;
@@ -703,9 +760,8 @@ export class WorldScene extends Phaser.Scene {
       this.setFieldFrame(npc.sprite,npc.id,npc.distance,!pauseNpc&&Math.abs(dx)>.005,dx,0);
       npc.lastX=npc.sprite.x;
     }
-    if(this.isWalking||document.hidden||document.querySelector('dialog[open]')){
-      return;
-    }
+    if(document.hidden||document.querySelector('dialog[open]')){this.speed=0;return;}
+    if(this.isWalking){this.followRoute(lead,delta);return;}
     const typing=document.activeElement;
     if(typing && (typing.tagName==='INPUT'||typing.tagName==='SELECT'||typing.tagName==='TEXTAREA'||(typing.tagName==='BUTTON' && !!typing.closest('#hotspots'))))return;
     let vx=stick.x,vy=stick.y;
@@ -716,7 +772,7 @@ export class WorldScene extends Phaser.Scene {
     if(pressed('DOWN')||pressed('S'))vy++;
     if(vx||vy){
       const oldX=lead.x,oldY=lead.y;
-      const m=Math.max(1,Math.hypot(vx,vy));const speed=.23*Math.min(delta,42);
+      const m=Math.max(1,Math.hypot(vx,vy));this.speed=Math.min(.23,this.speed+.004*delta);const speed=this.speed*Math.min(delta,42);
       const nx=Phaser.Math.Clamp(lead.x+vx/m*speed,18,this.scale.width-18);
       const ny=Phaser.Math.Clamp(lead.y+vy/m*speed,this.scale.height*.35,this.scale.height*.82);
       if(walkable(this.state.area,nx/this.scale.width,ny/this.scale.height)){lead.x=nx;lead.y=ny;}
@@ -726,8 +782,8 @@ export class WorldScene extends Phaser.Scene {
         this.setFieldFrame(lead,'noel',0,false,vx,vy);
         if(time-this.lastBump>500)this.playCue('bump');
         this.lastBump=time;
-      }else this.advanceParty(oldX,oldY,time);
-    }else this.avatars.forEach((s,i)=>this.setFieldFrame(s,['noel','sena','ritz'][i],time,false));
+      }else this.advanceParty(oldX,oldY);
+    }else {this.speed=0;this.avatars.forEach((s,i)=>this.setFieldFrame(s,['noel','sena','ritz'][i],0,false));}
   }
 }
 

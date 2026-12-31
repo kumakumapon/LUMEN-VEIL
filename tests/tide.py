@@ -31,6 +31,10 @@ with sync_playwright() as p:
         a.set_viewport_size(dict(width=w,height=h))
         assert a.locator('#tide').evaluate('e=>e.scrollWidth<=e.clientWidth && e.scrollHeight<=e.clientHeight+1'),w
         a.screenshot(path=out/f'tide-{w}.png')
+    for key in 'ddddssa':a.keyboard.press(key)
+    a.tap('.p0')
+    expect(a.locator('.sea-grid + aside [role=status]')).to_contain_text('修理')
+    for _ in range(8):a.keyboard.press('z')
     for i,path in enumerate(['111122333122','000001122110','33011000000233033','330011411000011','1411141000033333040111111']):
         if i:a.locator('#tide article button').nth(1).click()
         if i==4:a.screenshot(path=out/'tide-final.png')

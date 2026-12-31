@@ -1,3 +1,4 @@
+import {cleanLegacy,parseDawn} from './dawn-model.mjs';
 export const seas=[
  ['漂流郵便局','リッツ「雲の底に海がある。ほら、浮いてるのは……うちの郵便箱だ！」','S...*','.##..','..C..','.#.#.','....E'],
  ['硝子の浅瀬','セナ「波が引くたび、瓶が鳴る。ひとつずつ違う音。誰か、曲を書いたのかな」','*..#E','.#C..','...#.','C#...','S..#.'],
@@ -18,6 +19,11 @@ export function danger(s,pos){
 }
 export function step(s,d){
   if(!s.hp||s.arrived||s.turn>=100)return null;
+  // The crew can spend one protected turn per crossing on emergency repairs.
+  if(d===5){
+    if(s.repaired||s.hp===(s.g?3:8))return null;
+    return {...s,turn:s.turn+1,damage:0,hp:Math.min(s.g?3:8,s.hp+2),repaired:true};
+  }
   const at=s.pos+[-5,1,5,-1,0][d],tile=seas[s.stage].map[at];
   if(!tile||tile==='#'||(d!==4&&!adjacent(s.pos,at))||(tile==='E'&&s.enemies.length))return null;
   const hit=s.enemies.find(e=>e.pos===at);
@@ -28,7 +34,7 @@ export function step(s,d){
     found:s.found||tile==='*',arrived:tile==='E'};
 }
 export function voyage(i,{g,path}){
-  if(![0,1].includes(g)||(!i&&g)||typeof path!=='string'||!/^[0-4]{0,100}$/.test(path))throw Error('不正な航海記録');
+  if(![0,1].includes(g)||(!i&&g)||typeof path!=='string'||!/^[0-5]{0,100}$/.test(path))throw Error('不正な航海記録');
   let s=launch(i,g);
   for(const d of path){
     s=step(s,+d);
@@ -37,12 +43,19 @@ export function voyage(i,{g,path}){
   return s;
 }
 export const startTide=()=>({stage:0,legs:[{g:0,path:''}],ending:null});
-export function parseTide({legs,ending}){
+export function parseTide({legs,ending,legacy,dawn}){
   if(!Array.isArray(legs)||!legs.length||legs.length>seas.length||![null,0,1].includes(ending)||
      (ending!==null&&legs.length!==seas.length))throw Error('第一章の記録が不正です');
   const stage=legs.length-1;
-  return {stage,ending,legs:legs.map(({g,path},i)=>{
+  const data={stage,ending,legs:legs.map(({g,path},i)=>{
     if(!voyage(i,{g,path}).arrived&&(i<stage||ending!==null))throw Error('未到達の海域です');
     return {g,path};
   })};
+  if(legacy!==undefined)data.legacy=cleanLegacy(legacy);
+  if(dawn!==undefined){
+    if(!data.legacy||ending===null)throw Error('第一章を完了してください');
+    const bottles=data.legs.filter((l,i)=>voyage(i,l).found).length;
+    data.dawn=parseDawn(dawn,{...data.legacy,ending,bottles});
+  }
+  return data;
 }

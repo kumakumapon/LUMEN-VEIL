@@ -28,7 +28,7 @@ export function decodeArchive(text){
   return {format:raw.format,time:raw.time,adventure,flight,expressLog,tide};
 }
 const describe=d=>[new Date(d.time).toLocaleString('ja-JP'),d.adventure&&AREAS[d.adventure.area].label,
- d.flight&&'航路 '+d.flight.levels.length+'/12',d.tide&&'第一章 '+(d.tide.ending?'完':d.tide.stage+1+'/5')].filter(Boolean).join('　');
+ d.flight&&'航路 '+d.flight.levels.length+'/12',d.tide&&(d.tide.dawn?'続編 '+(d.tide.dawn.answer!==null?'完':d.tide.dawn.legs.length+'/8'):'第一章 '+(d.tide.ending!==null?'完':d.tide.stage+1+'/5'))].filter(Boolean).join('　');
 export function installArchive({modal,read,write}){
   const platform=globalThis.lumenPlatform;
   const slot=i=>'lv-slot-'+i;

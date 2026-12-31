@@ -48,14 +48,20 @@ jobs:
         run: |
           python -m pip install playwright==1.55.0 Pillow==11.3.0
           python -m playwright install --with-deps chromium
-      - name: Build production site for browser test
-        run: npm run build
+      - name: Build site and offline edition for browser tests
+        run: npm run portable
       - name: Browser playthrough
         run: |
           nohup npm run preview > /tmp/lumen-serve.log 2>&1 &
           sleep 2
           python tests/art-assets.py
           python tests/e2e.py
+      - name: Check controller and offline controls
+        run: |
+          python tests/controller.py
+          python tests/portable.py
+      - name: Play the rescue campaign and daily express
+        run: python tests/flight.py
       - name: Upload browser screenshots
         if: always()
         uses: actions/upload-artifact@v4

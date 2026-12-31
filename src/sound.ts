@@ -151,6 +151,24 @@ export class OriginalScore {
   effect(name:string):void{
     if(!this.context||this.context.state!=='running'||this.volume<=0||this.isHidden)return;
     const now=this.context.currentTime+.005;
+    // A distant reply from the cove or the approaching ferry.
+    if((name==='whale'||name==='ferry')&&this.master){
+      const whale=name==='whale',end=now+(whale?2.1:1.5);
+      const volume=this.context.createGain();
+      volume.gain.setValueAtTime(.0001,now);
+      volume.gain.linearRampToValueAtTime(whale?.13:.095,now+.25);
+      volume.gain.exponentialRampToValueAtTime(.0001,end);
+      volume.connect(this.master);
+      for(const ratio of (whale?[1,2.01]:[1,1.016,1.5])){
+        const voice=this.context.createOscillator();
+        voice.type=whale?'sine':'triangle';
+        voice.frequency.setValueAtTime((whale?162:115)*ratio,now);
+        voice.frequency.exponentialRampToValueAtTime((whale?294:130)*ratio,now+(whale?.72:.09));
+        voice.frequency.exponentialRampToValueAtTime((whale?118:124)*ratio,end);
+        voice.connect(volume);voice.start(now);voice.stop(end);
+      }
+      return;
+    }
     if(name==='metalStep'){this.play(760,now,.077,.024,'triangle');name='step';}
     if(['impact','bump','step','attack'].includes(name)&&this.master){
       const soft=name==='step'||name==='bump';

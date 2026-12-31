@@ -35,3 +35,4 @@
 }
 #tide .promenade .distant:not(:hover,:focus){font-size:0;padding:0;width:32px;border-radius:50%}
 .promenade .distant:before{font-size:15px}
+#tide .promenade .lit{background:#4a3317;color:#ffedaa;border-color:#ffe58e;box-shadow:0 0 12px #ffd07388}

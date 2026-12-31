@@ -1,26 +1,25 @@
+import { assetUrl } from '../web/asset-url.mjs';
 import Phaser from 'phaser';
 import { activeHero } from '../web/model.mjs';
 import { battleArtLayout, fitArtwork } from './battle-art';
 import type { Area, GameEvent, GameView, Command } from './types';
 import { OBSTACLES, routeTo, walkable } from './navigation';
 import { drawFieldFigure, FIELD_ACTORS, FACINGS, facingFromDelta, fieldTextureKey } from './field-characters';
-import { drawAreaDressing } from './field-set-dressing';
-import { drawSceneAtmosphere } from './scene-atmosphere';
-import { drawHorizonMist, tintFieldActor } from './field-lighting';
+import { tintFieldActor } from './field-lighting';
 import type { FieldActor, Facing } from './field-characters';
 
 type Point = { x: number; y: number };
 const SITES: Record<Area, Record<string, Point>> = {
-  harbor: { sena: { x: .69, y: .57 }, sign: { x: .50, y: .46 }, letter: { x: .35, y: .70 }, 'to-corridor': { x: .88, y: .57 }, 'to-market': { x:.16,y:.56 }, 'to-observatory': { x:.77,y:.42 } },
+  harbor: { sena: { x: .65, y: .62 }, sign: { x: .42, y: .49 }, letter: { x: .31, y: .61 }, 'to-corridor': { x: .90, y: .68 }, 'to-market': { x:.108,y:.50 }, 'to-observatory': { x:.84,y:.42 } },
   corridor: { ritz: { x: .75, y: .55 }, lamp: { x: .45, y: .46 }, badge: { x: .29, y: .66 }, key: { x: .56, y: .69 }, 'to-vault': { x: .90, y: .48 }, 'to-harbor': { x: .14, y: .60 } },
   vault: { boss: { x: .41, y: .47 }, 'to-dock': { x: .84, y: .61 }, 'to-corridor': { x: .13, y: .61 } },
-  dock: { escape: { x: .80, y: .53 }, 'to-vault': { x: .17, y: .57 } },
-  market: { merchant: { x: .69, y: .50 }, navigator: { x: .28, y: .48 }, 'market-cache': { x: .77, y: .73 }, 'to-harbor': { x: .13, y: .74 } },
+  dock: { chart:{x:.36,y:.49}, escape: { x: .80, y: .53 }, 'to-vault': { x: .17, y: .57 } },
+  market: { merchant: { x: .69, y: .50 }, navigator: { x: .28, y: .48 }, 'market-cache': { x: .84, y: .73 }, 'to-harbor': { x: .09, y: .56 } },
   observatory: { scholar: { x: .67, y: .48 }, 'observatory-cache': { x: .34, y: .72 }, 'to-harbor': { x: .14, y: .64 } },
 };
 const ASSET_NAMES: Record<Area, string> = { harbor: 'scene-harbor', corridor: 'scene-corridor', vault: 'vault', dock: 'scene-dock', market: 'scene-market', observatory: 'scene-observatory' };
 const LABELS: Record<string, string> = {
-  sena: 'セナ', sign: '記憶灯', letter: '手紙', 'to-corridor': '整備区画',
+  chart:'ミラの航路', sena: 'セナ', sign: '記憶灯', letter: '手紙', 'to-corridor': '整備区画',
   ritz: 'リッツ', lamp: '修復', badge: '名札', key: '鍵', 'to-vault': '保管庫',
   boss: '忘鐘', 'to-dock': '船着き場', 'to-harbor': '港', escape: '飛空艇',
   'to-market': '市場', 'to-observatory': '観測塔', merchant: '商人ユイ', navigator: '航路士', scholar: '星見のエル', 'market-cache': '装備箱', 'observatory-cache': '星図の箱',
@@ -49,16 +48,27 @@ export class WorldScene extends Phaser.Scene {
   private npcActors: {sprite:Phaser.GameObjects.Sprite;tween:Phaser.Tweens.Tween;id:FieldActor;lastX:number}[] = [];
   private foe: Phaser.GameObjects.Container | null = null;
   private battleActors: { heroId: string; sprite: Phaser.GameObjects.Sprite; ring: Phaser.GameObjects.Ellipse }[] = [];
+  private labels:{name:Phaser.GameObjects.Text;y:number;opacity:number}[]=[];
   private markerObjects: Phaser.GameObjects.GameObject[] = [];
   private sceneObjects: Phaser.GameObjects.GameObject[] = [];
   private keys: Phaser.Input.Keyboard.Key[] = [];
+  // Phaser ignores keydown if it has already been cancelled on document.
+  private preventScroll=(event:KeyboardEvent)=>{
+    if(this.state?.phase==='explore' && !document.querySelector('dialog[open]') && event.key.startsWith('Arrow'))event.preventDefault();
+  };
   private interactKey: Phaser.Input.Keyboard.Key | null = null;
   private isWalking = false;
   private reducesMotion = false;
-  private lastFootstep = 0;
+  private stride = 0;
+  private lastBump = -Infinity;
+  private trail:Point[]=[];
+  private playCue(name:string):void{
+    window.dispatchEvent(new CustomEvent('lv:sfx',{detail:{name}}));
+  }
   private pointerCallback: (pointer: Phaser.Input.Pointer) => void;
   private renderCallback: (event: Event) => void;
   private walkCallback: (event: Event) => void;
+  private transient=new Set<Phaser.GameObjects.GameObject>();
   private combatCallback: (event: Event) => void;
   private settingsCallback: (event: Event) => void;
   private cancelCallback: () => void;
@@ -75,33 +85,47 @@ export class WorldScene extends Phaser.Scene {
     this.pointerCallback = pointer => this.pointAndWalk(pointer);
     this.cancelCallback = () => {
       this.walkGeneration++;
-      this.avatars.forEach(a=>this.tweens.killTweensOf(a));
+      if(this.state?.phase==='explore')this.avatars.forEach(a=>this.tweens.killTweensOf(a));
       this.isWalking=false;
     };
     this.interactCallback = () => this.interactNearby();
     this.resetCallback = () => { this.lastFieldPosition=null;this.drawnArea=null;this.sceneKey='';this.draw(); };
     this.renderCallback = event => this.sync((event as CustomEvent<GameEvent>).detail.state);
     this.walkCallback = event => this.walkTo((event as CustomEvent<{ id: string; area: Area }>).detail,true);
-    this.combatCallback = event => this.combatEffect((event as CustomEvent<{ command: Command; broke: boolean; won: boolean }>).detail);
-    this.settingsCallback = event => { this.reducesMotion = !!(event as CustomEvent<{ reduceMotion: boolean }>).detail.reduceMotion || matchMedia('(prefers-reduced-motion: reduce)').matches; };
+    this.combatCallback = event => this.combatEffect((event as CustomEvent<Parameters<WorldScene['combatEffect']>[0]>).detail);
+    this.settingsCallback = event => {
+      const motion=!!(event as CustomEvent<{ reduceMotion: boolean }>).detail.reduceMotion || matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if(motion!==this.reducesMotion){this.reducesMotion=motion;this.draw();}
+    };
   }
   preload(): void {
-    const path = import.meta.env.BASE_URL + 'assets/';
-    for (const name of new Set(Object.values(ASSET_NAMES))) this.load.image(name, path + name + '.webp');
-    for (const id of ['noel','sena','ritz','bell']) this.load.image('battle-'+id, path+'battle-'+id+'.webp');
-    this.load.image('battle-arena',path+'battle-arena.webp');
+    for (const [area,name] of Object.entries(ASSET_NAMES)) this.load.image(name, assetUrl('field/'+area+'.webp'));
+    for(const prop of ['cargo','chest','lamp','warden','desk','globe','flowers','gears'])this.load.image(prop,assetUrl('field/'+prop+'.webp'));
+    for (const id of ['noel','sena','ritz','bell']) this.load.image('battle-'+id, assetUrl('battle-'+id+'.webp'));
+
     // Load only the painted sheet normally; fetch the SVG only on failure.
     for(const id of FIELD_ACTORS){
-      this.load.image('atlas-'+id,path+'sprites/'+id+'.webp');
+      this.load.image('atlas-'+id,assetUrl('sprites/'+id+'.webp'));
     }
     this.load.on('loaderror', (file: { key: string }) => {
       console.warn('Artwork fallback:', file.key);
       const actor=FIELD_ACTORS.find(id=>file.key==='atlas-'+id);
-      if(actor)this.load.svg('vector-'+actor,path+'sprites/'+actor+'.svg',{width:1024,height:1536});
+      if(actor)this.load.svg('vector-'+actor,assetUrl('sprites/'+actor+'.svg'),{width:1024,height:1536});
     });
   }
   create(): void {
     this.cameras.main.setBackgroundColor('#0b1b30');
+    const glow=this.textures.createCanvas('glow',128,128);
+    if(glow){
+      const ctx=glow.context;
+      const gradient=ctx.createRadialGradient(64,64,0,64,64,64);
+      gradient.addColorStop(0,'rgba(255,245,200,.92)');
+      gradient.addColorStop(.29,'rgba(255,202,107,.5)');
+      gradient.addColorStop(1,'rgba(255,166,88,0)');
+      ctx.fillStyle=gradient;
+      ctx.fillRect(0,0,128,128);
+      glow.refresh();
+    }
     this.registerSpriteAtlases();
     this.generateAnimatedFieldSprites();
     for (const k of ['W', 'A', 'S', 'D', 'UP', 'DOWN', 'LEFT', 'RIGHT']) {
@@ -110,6 +134,8 @@ export class WorldScene extends Phaser.Scene {
     }
     this.interactKey = this.input.keyboard?.addKey(Phaser.Input.Keyboard.KeyCodes.E, false) ?? null;
     this.input.on('pointerdown', this.pointerCallback);
+    window.addEventListener('keydown',this.preventScroll);
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN,()=>window.removeEventListener('keydown',this.preventScroll));
     this.scale.on('resize', this.relayout, this);
     window.addEventListener('lv:render', this.renderCallback);
     window.addEventListener('lv:cancel-walk', this.cancelCallback);
@@ -181,7 +207,9 @@ export class WorldScene extends Phaser.Scene {
   private wipe(): void {
     this.walkGeneration++;
     for (const obj of [...this.sceneObjects, ...this.markerObjects]) obj.destroy();
-    this.sceneObjects = []; this.markerObjects = []; this.avatars = []; this.avatarShadows=[]; this.npcActors=[]; this.battleActors=[]; this.bg = null; this.foe = null;
+    this.sceneObjects = []; this.markerObjects = []; this.labels=[]; this.avatars = []; this.avatarShadows=[]; this.npcActors=[]; this.battleActors=[]; this.bg = null; this.foe = null;
+    this.transient.forEach(obj=>obj.destroy());this.transient.clear();
+    this.trail=[];this.stride=0;
     this.tweens.killAll(); this.isWalking = false;
     this.proximityId=null;
     window.dispatchEvent(new CustomEvent('lv:proximity',{detail:{id:null,name:null}}));
@@ -196,7 +224,7 @@ export class WorldScene extends Phaser.Scene {
   }
   private draw(): void {
     const state = this.state;
-    if(this.avatars[0] && this.drawnArea){
+    if(this.avatars[0] && this.drawnArea && !this.battleActors.length){
       this.lastFieldPosition={area:this.drawnArea,x:this.avatars[0].x/this.drawnSize.width,y:this.avatars[0].y/this.drawnSize.height};
     }
     this.wipe();
@@ -206,111 +234,76 @@ export class WorldScene extends Phaser.Scene {
     this.drawnArea=state.area;
     if(this.lastFieldPosition?.area!==state.area)this.lastFieldPosition=null;
     const inBattle=state.phase==='battle'||state.phase==='defeat';
-    const key=inBattle&&this.textures.exists('battle-arena')?'battle-arena':ASSET_NAMES[state.area];
+    const key=ASSET_NAMES[state.area];
     this.game.canvas.dataset.area=state.area;
     this.game.canvas.dataset.sceneBackground=this.textures.exists(key)?key:'color-fallback';
     if(inBattle)this.game.canvas.dataset.battleBackground=key;
     if (this.textures.exists(key)) {
-      const bg = this.track(this.add.image(w / 2, h / 2, key).setDepth(0).setAlpha(.87));
+      const bg = this.track(this.add.image(w / 2, h / 2, key).setDepth(0).setAlpha(1));
       this.cover(bg, w, h);
-      // Keep cinematic background figures below the foreground floor: align
-      // the painted sky to the top rather than center-cropping giant people.
-      if(state.phase==='explore')bg.setY(bg.displayHeight/2 - ((state.area==='market'||state.area==='observatory')?bg.displayHeight*.12:0));
+      bg.setDisplaySize(Math.max(w,h*2.42),h);
+      if(inBattle)this.track(this.add.rectangle(w/2,h/2,w,h,0x040f20,.36).setDepth(1));
       this.bg = bg;
-    } else {
-      this.track(this.add.rectangle(w / 2, h / 2, w, h, 0x142942).setDepth(0));
     }
-    if(state.phase==='explore'){
-      const atmosphere=this.track(this.add.graphics().setDepth(.5));
-      drawSceneAtmosphere(atmosphere,state.area,w,h);
-      this.drawTilemap(w,h,state.area);
-      const horizon=this.track(this.add.graphics().setDepth(1.6));
-      drawHorizonMist(horizon,state.area,w,h);
-    }
-    // Ambient cloud gradients, distant airship lights and a ground line add parallax depth.
-    this.track(this.add.rectangle(w / 2, h * .84, w, h * .32, 0x061726, .23).setDepth(2));
-    this.track(this.add.ellipse(w * .48, h * .77, w * .94, 18, 0xb3cad4, .24).setDepth(3));
-    for (let i = 0; i < 10; i++) {
-      const x = ((i * 131) % 940) / 940 * w;
-      const speck = this.track(this.add.circle(x, h * (.17 + (i % 6) * .08), 1.3 + (i % 3), 0xe7e7bd, .35).setDepth(2));
-      if (!this.reducesMotion) this.tweens.add({ targets: speck, alpha: .05, duration: 1300 + i * 130, yoyo: true, repeat: -1 });
-    }
+    if(!inBattle)this.drawPlaza(w,h,state.area);
     if (state.phase === 'battle' || state.phase === 'defeat') {
       this.drawBattle(w, h);
     } else {
       this.drawExplore(w, h);
     }
   }
-  private drawTilemap(w:number,h:number,area:Area):void {
-    // The original cinematic concept paintings show distant bridges and people
-    // in midair. They are *backdrops*, not walkable maps. Build an opaque stone
-    // courtyard over their lower section so avatars always have a visible floor.
-    const grid=this.track(this.add.graphics().setDepth(1));
-    const palettes:Record<Area,{base:number;light:number;dark:number;edge:number;accent:number}>={
-      harbor:{base:0x455f6a,light:0x68818a,dark:0x314854,edge:0x9ab5b6,accent:0xd9bf8c},
-      corridor:{base:0x394e56,light:0x556c70,dark:0x283b43,edge:0x8da9aa,accent:0xd5b88b},
-      vault:{base:0x303e50,light:0x485e6e,dark:0x202e3f,edge:0x9caab8,accent:0xb9d8e5},
-      dock:{base:0x466976,light:0x71939a,dark:0x31515f,edge:0x9bc4c9,accent:0xe1d1a5},
-      market:{base:0x6b6258,light:0x908277,dark:0x504c47,edge:0xc3b49a,accent:0xf0d59b},
-      observatory:{base:0x3e4b69,light:0x62728f,dark:0x2d3b56,edge:0xa9b8d5,accent:0xc4d7fa},
+  private drawPlaza(w:number,h:number,area:Area):void {
+    const light=(x:number,y:number,width:number,height:number,alpha:number)=>{
+      const spot=this.track(this.add.image(x,y,'glow').setDisplaySize(width,height)
+        .setAlpha(alpha).setDepth(4.1).setBlendMode(Phaser.BlendModes.ADD));
+      if(!this.reducesMotion)this.tweens.add({targets:spot,alpha:alpha*.36,duration:1250+Math.round(x)%760,ease:'Sine.easeInOut',yoyo:true,repeat:-1});
     };
-    const p=palettes[area];
-    const horizon=h*.32;
-    // Full-bleed ground hides pre-drawn giant characters in the original art.
-    grid.fillStyle(p.dark,1);grid.fillRect(0,horizon,w,h-horizon);
-    grid.fillStyle(p.base,1);grid.fillRect(0,h*.36,w,h*.56);
-    grid.fillStyle(p.dark,.94);grid.fillRect(0,h*.92,w,h*.08);
-    // Parapet and pillars define the transition between skyline and walkable floor.
-    grid.fillStyle(p.edge,.94);grid.fillRect(0,horizon,w,h*.014);
-    grid.fillStyle(p.dark,1);grid.fillRect(0,horizon+h*.014,w,h*.02);
-    grid.lineStyle(2,p.accent,.56);grid.lineBetween(0,horizon,w,horizon);
-    // Large staggered paving stones read as a town square rather than a debug
-    // collision grid. The logical 40x20 navigation mesh stays unchanged.
-    const stoneRows=17,stoneCols=27,top=h*.36,bottom=h*.92;
-    const stoneW=w/stoneCols,stoneH=(bottom-top)/stoneRows;
-    for(let row=0;row<stoneRows;row++){
-      const offset=row%2?.5:0;
-      for(let col=-1;col<=stoneCols;col++){
-        const x=(col+offset)*stoneW,y=top+row*stoneH;
-        const variation=(col*13+row*7+(col*row)%5+41)%11;
-        const color=variation<2?p.light:variation<4?p.dark:p.base;
-        grid.fillStyle(color,.25);
-        grid.fillRect(x+1,y+1,stoneW-2,stoneH-2);
-        grid.lineStyle(1,p.edge,.09+row/stoneRows*.10);
-        grid.strokeRect(x+1,y+1,stoneW-2,stoneH-2);
-        if(variation===7){
-          grid.lineStyle(1,p.accent,.16);
-          grid.lineBetween(x+stoneW*.32,y+stoneH*.6,x+stoneW*.62,y+stoneH*.4);
-        }
+    const prop=(key:string,x:number,y:number,width:number,height:number)=>{
+      if(!this.textures.exists(key))return;
+      this.track(this.add.ellipse(x-width*.06,y-height*.04,width*1.15,height*.22,0x131221,.42).setDepth(1));
+      return this.track(this.add.image(x,y,key).setOrigin(.5,1).setDisplaySize(width,height).setDepth(3+y/h));
+    };
+    const props:Record<Area,string[]>={
+      harbor:['cargo','gears'],market:['flowers','cargo'],corridor:['gears','cargo'],
+      dock:['cargo'],vault:['desk'],observatory:['globe'],
+    };
+    for(const [i,o] of OBSTACLES[area].entries()){
+      const key=props[area][i];
+      const ratio=key==='cargo'?.78:key==='flowers'?.74:.6;
+      const width=Math.max(o.w*w,Math.min(60,w*.152));
+      prop(key,(o.x+o.w/2)*w,(o.y+o.h)*h,width,Math.min(h*.24,width*ratio))?.setFlipX(i===1||area==='dock');
+    }
+    for(const [id,p] of Object.entries(SITES[area])){
+      if(id.endsWith('-cache'))prop('chest',p.x*w,p.y*h,Math.min(76,w*.12),Math.min(48,w*.077));
+      if(id==='lamp'||id==='sign'){
+        const height=Math.min(h*.245,w*.135);
+        prop('lamp',p.x*w,p.y*h,height*.45,height);
+        light(p.x*w+height*.115,p.y*h-height*.72,height*.52,height*.52,.8);
+        light(p.x*w+height*.10,p.y*h+height*.16,height*.26,height*.56,.25);
       }
     }
-    // A faint central sunlit avenue gives depth and leads the eye into town.
-    grid.fillStyle(p.light,.12);
-    grid.fillTriangle(w*.42,h*.36,w*.58,h*.36,w*.95,h*.92);
-    grid.fillTriangle(w*.42,h*.36,w*.05,h*.92,w*.95,h*.92);
-    grid.lineStyle(1.2,p.accent,.19);
-    for(let i=-5;i<=5;i++){
-      grid.lineBetween(w*(.5+i*.018),h*.36,w*(.5+i*.10),h*.92);
+    const paintedWidth=Math.max(w,h*2.42);
+    const lights:Record<Area,number[][]>={
+      harbor:[[.91,.295],[.825,.51]],corridor:[[.347,.225],[.39,.225],[.435,.225],[.568,.087]],
+      market:[[.12,.18],[.22,.21],[.284,.21],[.349,.21]],observatory:[[.43,.235],[.584,.235],[.98,.235]],
+      dock:[[.398,.135],[.245,.21],[.115,.19]],vault:[[.258,.225],[.741,.225]],
+    };
+    for(const [u,v] of lights[area]){
+      const x=w/2+paintedWidth*(u-.5);
+      if(x<0||x>w)continue;
+      light(x,v*h,h*.18,h*.145,.29);
+      if(area!=='market')light(x,h*.52,h*.082,h*.29,.16);
     }
-    // Physically blocked places are crates and stone structures, not debug boxes.
-    for(const obstacle of OBSTACLES[area]){
-      const x=obstacle.x*w,y=obstacle.y*h,bw=obstacle.w*w,bh=obstacle.h*h;
-      grid.fillStyle(0x102b38,.46);grid.fillEllipse(x+bw*.52,y+bh*.94,bw*1.12,bh*.34);
-      grid.fillStyle(p.dark,1);grid.fillRect(x,y,bw,bh*.78);
-      grid.fillStyle(p.base,1);grid.fillRect(x+4,y+3,bw-8,bh*.78-6);
-      grid.lineStyle(2,p.accent,.66);grid.strokeRect(x+3,y+3,bw-6,bh*.78-6);
-      grid.lineStyle(1,p.edge,.5);
-      grid.lineBetween(x+6,y+5,x+bw-6,y+bh*.78-5);
-      grid.lineBetween(x+bw-6,y+5,x+6,y+bh*.78-5);
+    if(this.reducesMotion)return;
+    const night=area==='vault'||area==='observatory';
+    const warm=area==='corridor';
+    for(let i=0;i<32;i++){
+      const x=w*((i*37)%101)/100,y=h*(.09+((i*29)%73)/100);
+      const mote=this.track(this.add.ellipse(x,y,i%3+1,2,night?0xadf6ff:0xffe6a9,1).setAlpha(0).setDepth(5));
+      const duration=2700+i*86;
+      this.tweens.add({targets:mote,x:x+(warm?14:74),y:y+(warm?-80:25),duration,delay:i*71,repeat:-1});
+      this.tweens.add({targets:mote,alpha:.85,duration:duration/2,delay:i*71,ease:'Sine.easeInOut',yoyo:true,repeat:-1});
     }
-    // Lamps mark the edge of the plaza, giving characters a grounded scale.
-    for(let i=0;i<8;i++){
-      const x=w*(.045+i*.13);
-      grid.fillStyle(p.dark,1);grid.fillRect(x-3,horizon-24,6,30);
-      grid.fillStyle(p.accent,.95);grid.fillCircle(x,horizon-24,4);
-      grid.fillStyle(p.accent,.12);grid.fillCircle(x,horizon-24,12);
-    }
-    drawAreaDressing(grid,area,w,h);
   }
   private joinedPartyMember(id:string):boolean {
     return !!(this.state && ((id==='sena'&&this.state.flags.sena)||(id==='ritz'&&this.state.flags.ritz)));
@@ -319,25 +312,30 @@ export class WorldScene extends Phaser.Scene {
     const s = this.state;
     if (!s) return;
     const last=this.lastFieldPosition?.area===s.area?this.lastFieldPosition:null;
-    const start=last?[last.x,last.y]:[.19,.73];
-    const positions = [start,[start[0]-.06,start[1]+.03],[start[0]+.06,start[1]+.04]];
+    const start=last?[last.x,last.y]:[s.area==='harbor'?.19:.245,.77];
+    const positions=[start];
+    const spread=Math.min(.1,54/w);
+    for(const dx of [spread,-spread,spread*2,-spread*2,0]){
+      const px=start[0]+dx,py=Math.min(.82,start[1]+(dx?.035:.08));
+      if(walkable(s.area,px,py))positions.push([px,py]);
+    }
+    while(positions.length<3)positions.push(start);
     this.avatars = s.party.flatMap((hero, i) => {
-      if (i === 2 && !s.flags.ritz) return [];
+      if ((i===1&&!s.flags.sena)||(i === 2 && !s.flags.ritz)) return [];
       const [px,py] = positions[i];
       const actor=hero.id as FieldActor;
       const texture=this.spriteFrame(actor,'down',0);
-      const sprite=this.track(this.add.sprite(px*w,py*h,texture.key,texture.frame).setDepth(7-i).setOrigin(.5,this.paintedAtlases.has(actor)?352/384:1));
+      const sprite=this.track(this.add.sprite(px*w,py*h,texture.key,texture.frame).setDepth(3+py).setOrigin(.5,this.paintedAtlases.has(actor)?352/384:1));
       sprite.setScale(this.fieldScale(actor,w<550));
       tintFieldActor(sprite,s.area);
       this.facingBySprite.set(sprite,'down');
       return [sprite];
     });
     this.avatarShadows=this.avatars.map(sprite=>
-      this.track(this.add.ellipse(sprite.x,sprite.y+4,w<550?26:39,w<550?7:11,0x08131f,.58).setDepth(4.8))
+      this.track(this.add.ellipse(sprite.x,sprite.y,w<550?23:35,w<550?6:9,0x08131f,.44).setDepth(2))
     );
+    this.trail=this.avatars.map(({x,y})=>({x,y}));
     this.drawNpcPatrols(w,h,s.area);
-    // Collision shapes are already represented by crates and architecture in
-    // drawTilemap; don't render a second set of translucent debug rectangles.
     const storyGoal=!s.flags.sena?'sena':!s.flags.sign?'sign':!s.flags.ritz?'ritz':!s.flags.lamp?'lamp':!s.flags.key?'key':!s.flags.boss?'boss':'escape';
     const goalArea:Record<string,Area>={sena:'harbor',sign:'harbor',ritz:'corridor',lamp:'corridor',key:'corridor',boss:'vault',escape:'dock'};
     const highlighted=SITES[s.area][storyGoal]?storyGoal:
@@ -349,22 +347,38 @@ export class WorldScene extends Phaser.Scene {
       if(this.joinedPartyMember(id))continue;
       const x = Math.min(w-26, Math.max(26, coords.x * w)), y = Math.min(h-35, Math.max(52, coords.y * h));
       const main=id===highlighted;
-      const ring = this.add.circle(x, y, w < 500 ? 13 : 19, main?0xe9b96c:0x75cecd, main?.25:.06)
-        .setStrokeStyle(main?2.6:1.1,main?0xffe0a5:0x9cc8c7,main?1:.48).setDepth(4);
-      const dot = this.add.circle(x, y, main?5:3, main?0xffe0a5:0xa2d6d3, main?1:.55).setDepth(5);
-      const name = this.add.text(x, y - 33, LABELS[id] || id, { fontFamily: 'Noto Sans JP, sans-serif', fontSize: w < 550 ? '10px' : '12px', color: main?'#fff2c7':'#d3e1e3', backgroundColor: '#061827c9', padding: {x:5,y:3} }).setOrigin(.5,.5).setDepth(6).setAlpha(main?1:.62);
-      this.markerObjects.push(ring,dot,name);
-      ring.setInteractive({ useHandCursor: true });
-      ring.on('pointerdown', (pointer: Phaser.Input.Pointer, _lx: number, _ly: number, event: Phaser.Types.Input.EventData) => {
-        event.stopPropagation(); this.walkTo({ id, area: s.area }, true);
+      const actor=['sena','ritz','merchant','navigator','scholar'].includes(id);
+      const done=!!s.flags[id]||s.records.includes(id);
+      const gold=main?0xffda88:0xc3f6fb;
+      const lift=actor?(w<550?87:111):id==='lamp'||id==='sign'?Math.min(h*.245,w*.135)+16:id.endsWith('-cache')?Math.min(48,w*.077)+16:28;
+      const ly=Math.max(18,y-lift);
+      const ring=this.add.ellipse(x,y,main?58:37,main?15:10,gold,.18).setStrokeStyle(main?2:1,gold,.92).setDepth(2.5);
+      const dot=this.add.rectangle(x,y-5,9,9,gold).setAngle(45).setDepth(2.8);
+      dot.setVisible(!actor&&lift===28);
+      const label=(id==='boss'&&done)?'再戦・忘鐘':(done?'✓ ':main?'✦ ':id.startsWith('to-')?'› ':'')+(LABELS[id]||id);
+      const name=this.add.text(x,ly,label,{fontFamily:'sans-serif',fontSize:w<550?'11px':'14px',
+        color:main?'#ffdf9e':'#f0fbff',backgroundColor:'#081628dd',padding:{x:7,y:4}})
+        .setOrigin(.5).setDepth(6).setAlpha(done?.7:1);
+      name.x=Phaser.Math.Clamp(x,name.width/2+2,w-name.width/2-2);
+      this.labels.push({name,y:ly,opacity:name.alpha});
+      const hit=this.add.zone(x,y-lift*.45,Math.max(42,name.width),lift+33).setDepth(7);
+      this.markerObjects.push(ring,dot,name,hit);
+      hit.setInteractive({useHandCursor:true});
+      hit.on('pointerdown',(_p: Phaser.Input.Pointer,_lx:number,_ly:number,event:Phaser.Types.Input.EventData)=>{
+        event.stopPropagation();this.walkTo({id,area:s.area},true);
       });
-      if (!this.reducesMotion && main) this.tweens.add({targets: ring, scale: 1.19, alpha: .52, duration: 1150, yoyo:true, repeat:-1});
+      if(!this.reducesMotion&&main)this.tweens.add({targets:ring,scale:1.22,alpha:.47,duration:980,yoyo:true,repeat:-1});
     }
   }
   private updateAvatarShadows():void {
     for(let i=0;i<this.avatars.length;i++){
       const avatar=this.avatars[i],shadow=this.avatarShadows[i];
-      if(avatar&&shadow)shadow.setPosition(avatar.x,avatar.y+4);
+      if(avatar&&shadow){
+        const outdoor=['market','harbor','dock'].includes(this.state?.area??'');
+        shadow.setPosition(avatar.x-(outdoor?10:0),avatar.y+1).setRotation(outdoor?-.21:0);
+        shadow.setScale(outdoor?1.42:1,1);
+        avatar.setDepth(3+avatar.y/this.scale.height);
+      }
     }
   }
   private drawNpcPatrols(w:number,h:number,area:Area):void {
@@ -376,13 +390,13 @@ export class WorldScene extends Phaser.Scene {
     for(const [i,id] of present.entries()){
       const pos=SITES[area][id];if(!pos)continue;
       const texture=this.spriteFrame(id,'down',0);
-      const sprite=this.track(this.add.sprite(pos.x*w,pos.y*h+20,texture.key,texture.frame).setOrigin(.5,this.paintedAtlases.has(id)?352/384:1).setDepth(6));
+      const sprite=this.track(this.add.sprite(pos.x*w,pos.y*h,texture.key,texture.frame).setOrigin(.5,this.paintedAtlases.has(id)?352/384:1).setDepth(3+pos.y));
       sprite.setScale(this.loadedAtlases.has(id)?(w<550?.25:.33):(w<550?.325:.395));
       tintFieldActor(sprite,area);
       this.facingBySprite.set(sprite,'down');
-      const targetX=Phaser.Math.Clamp(pos.x*w+(i%2?24:-24),25,w-25);
-      const shadow=this.track(this.add.ellipse(sprite.x,sprite.y+3,28,7,0x07121c,.5).setDepth(5));
-      const tween=this.tweens.add({targets:[sprite,shadow],x:targetX,duration:2400+i*500,ease:'Sine.easeInOut',yoyo:true,repeat:-1,paused:this.reducesMotion});
+      const targetX=Phaser.Math.Clamp(pos.x*w+(i%2?12:-12),25,w-25);
+      const shadow=this.track(this.add.ellipse(sprite.x,sprite.y+3,28,7,0x07121c,.5).setDepth(2));
+      const tween=this.tweens.add({targets:[sprite,shadow],x:targetX,duration:950+i*150,ease:'Sine.easeInOut',hold:2300,repeatDelay:3000,yoyo:true,repeat:-1,paused:this.reducesMotion});
       this.npcActors.push({sprite,tween,id,lastX:sprite.x});
     }
     this.game.canvas.dataset.npcSkins=present.join(',');
@@ -393,20 +407,22 @@ export class WorldScene extends Phaser.Scene {
     const boss=s.battle.kind==='boss';
     const layout=battleArtLayout(w,h);
     const cx=layout.enemy.x, cy=h*.49;
-    this.track(this.add.ellipse(cx,layout.enemy.y,boss?150:100,22,0x07111b,.5).setDepth(4));
-    if(boss && this.textures.exists('battle-bell')) {
-      const image=this.add.image(0,0,'battle-bell').setOrigin(.5,1);
+    this.track(this.add.ellipse(cx,layout.enemy.y,Math.min(w*.25,boss?150:100),15,0x07111b,.5).setDepth(4));
+    const enemyKey=boss?'battle-bell':'warden';
+    if(this.textures.exists(enemyKey)) {
+      const image=this.add.image(0,0,enemyKey).setOrigin(.5,1);
       const source=image.texture.getSourceImage() as HTMLImageElement;
       const size=fitArtwork(source.width,source.height,layout.enemy.maxWidth,layout.enemy.maxHeight);
       image.setDisplaySize(size.width,size.height);
       this.foe=this.track(this.add.container(cx,layout.enemy.y,[image]).setDepth(6));
+      if(!this.reducesMotion)this.tweens.add({targets:this.foe,y:layout.enemy.y-8,duration:1700,ease:'Sine.easeInOut',yoyo:true,repeat:-1});
     } else {
       const ring=this.track(this.add.circle(cx,cy,boss?61:45,0x0d2034,.45).setStrokeStyle(boss?11:7,0xd6bc8e,.85).setDepth(6));
       const iris=this.track(this.add.circle(cx,cy,boss?24:18,0xbde5d9,.98).setStrokeStyle(5,0x765e4b).setDepth(7));
       if(!this.reducesMotion)this.tweens.add({targets:iris,alpha:.52,duration:950,yoyo:true,repeat:-1});
       void ring;
     }
-    const halo=this.track(this.add.circle(cx,cy,boss?79:58,0x9de8e1,.03).setStrokeStyle(2,0x9de8e1,.75).setDepth(5));
+    const halo=this.track(this.add.circle(cx,cy,Math.min(w*.16,boss?79:58),0x9de8e1,.03).setStrokeStyle(2,0x9de8e1,.75).setDepth(5));
     if(!this.reducesMotion)this.tweens.add({targets:halo,scale:1.14,alpha:.35,duration:1600,yoyo:true,repeat:-1});
     this.avatars=s.party.flatMap((hero,i)=>{
       if(i===2&&!s.flags.ritz)return[];
@@ -424,13 +440,13 @@ export class WorldScene extends Phaser.Scene {
         const size=fitArtwork(sprite.width,sprite.height,slot.maxWidth,slot.maxHeight);
         sprite.setDisplaySize(size.width,size.height);
       }
-      this.track(this.add.ellipse(slot.x,slot.y-3,Math.min(65,w*.10),10,0x07111b,.35).setDepth(4));
-      const ring=this.track(this.add.ellipse(slot.x,slot.y-4,Math.min(75,w*.12),13,0x80ead7,.08).setStrokeStyle(1.5,0x80ead7,.9).setDepth(5));
+      this.track(this.add.ellipse(slot.x,slot.y-5,Math.min(84,w*.14),14,0x07111b,.66).setDepth(4));
+      const ring=this.track(this.add.ellipse(slot.x,slot.y-4,Math.min(105,w*.15),16,0x80ead7,.34).setStrokeStyle(2.5,0xffe798,1).setDepth(5));
       this.battleActors.push({heroId:hero.id,sprite,ring});
       return[sprite];
     });
     this.game.canvas.dataset.battleArt=this.battleActors.every(a=>a.sprite.texture.key.startsWith('battle-'))?'illustrated':'fallback';
-    this.game.canvas.dataset.enemyArt=boss&&this.textures.exists('battle-bell')?'illustrated':'procedural';
+    this.game.canvas.dataset.enemyArt=this.textures.exists(enemyKey)?'illustrated':'procedural';
     this.syncBattleActors();
   }
   private syncBattleActors():void {
@@ -451,8 +467,7 @@ export class WorldScene extends Phaser.Scene {
     const key=state && state.phase!=='ending' ? `${state.area}:${state.phase}`:'';
     if(key!==this.sceneKey){this.sceneKey=key;this.draw();return;}
     if(state?.phase==='battle' || state?.phase==='defeat')this.syncBattleActors();
-    if(state?.phase==='explore' && previous?.area===state.area &&
-      (previous.flags.sena!==state.flags.sena||previous.flags.ritz!==state.flags.ritz))this.draw();
+    if(state?.phase==='explore' && previous?.area===state.area && state!==previous)this.draw();
   }
   private walkTo({id,area}:{id:string;area:Area}, interact=false):void {
     if (!this.state || this.state.phase!=='explore' || this.state.area!==area) return;
@@ -488,11 +503,39 @@ export class WorldScene extends Phaser.Scene {
     const last=this.facingBySprite.get(sprite)??'down';
     const facing=facingFromDelta(dx,dy,last);
     this.facingBySprite.set(sprite,facing);
-    const frame=moving&&!this.reducesMotion?Math.floor(time/125)%4:0;
+    const phase=this.avatars.includes(sprite)?this.stride/(this.scale.width<550?13:19):time/180;
+    const frame=moving&&!this.reducesMotion?Math.floor(phase)%4:0;
     const texture=this.spriteFrame(id as FieldActor,facing,frame);
     if(this.textures.exists(texture.key))sprite.setTexture(texture.key,texture.frame);
     sprite.setAngle(0);
     if(id==='noel')this.game.canvas.dataset.heroFacing=facing;
+  }
+  // Follow the actual route, including turns around cargo, at a fixed distance.
+  private advanceParty(oldX:number,oldY:number,time:number):void{
+    const lead=this.avatars[0],dx=lead.x-oldX,dy=lead.y-oldY;
+    const travel=Math.hypot(dx,dy);
+    if(travel<.01)return;
+    const spacing=this.scale.width<550?30:47;
+    const previous=this.stride;
+    this.stride+=travel;
+    if(Math.floor(previous/spacing)!==Math.floor(this.stride/spacing))this.playCue('step');
+    this.setFieldFrame(lead,'noel',time,true,dx,dy);
+    if(!this.trail.length||Math.hypot(lead.x-this.trail[0].x,lead.y-this.trail[0].y)>2)
+      this.trail.unshift({x:lead.x,y:lead.y});
+    let distance=0,index=1;
+    for(let j=1;j<this.trail.length;j++){
+      const a=this.trail[j-1],b=this.trail[j],length=Math.hypot(a.x-b.x,a.y-b.y);
+      while(index<this.avatars.length&&distance+length>=index*spacing){
+        const sprite=this.avatars[index],t=(index*spacing-distance)/Math.max(.01,length);
+        const x=Phaser.Math.Linear(a.x,b.x,t),y=Phaser.Math.Linear(a.y,b.y,t);
+        this.setFieldFrame(sprite,index===1?'sena':'ritz',time,true,x-sprite.x,y-sprite.y);
+        sprite.setPosition(x,y);
+        index++;
+      }
+      distance+=length;
+      if(index>=this.avatars.length){this.trail.length=j+1;break;}
+    }
+    this.updateAvatarShadows();
   }
   private animateWalk(x:number,y:number,onArrive?:()=>void):void {
     const lead=this.avatars[0];
@@ -519,37 +562,55 @@ export class WorldScene extends Phaser.Scene {
       const point=route[index], px=point.x*w,py=point.y*h;
       const distance=Phaser.Math.Distance.Between(lead.x,lead.y,px,py);
       const duration=this.reducesMotion?25:Math.max(30,distance*3.3);
-      const fromX=lead.x,fromY=lead.y;
+      let fromX=lead.x,fromY=lead.y;
       this.tweens.add({targets:lead,x:px,y:py,duration,ease:'Linear',onUpdate:()=>{
-        this.setFieldFrame(lead,'noel',this.time.now,true,px-fromX,py-fromY);
-        this.avatars.slice(1).forEach((sprite,i)=>{
-          sprite.x=Phaser.Math.Linear(sprite.x,lead.x-45+i*78,.13);
-          sprite.y=Phaser.Math.Linear(sprite.y,lead.y+11,.13);
-        });
-        this.updateAvatarShadows();
+        this.advanceParty(fromX,fromY,this.time.now);
+        fromX=lead.x;fromY=lead.y;
       },onComplete:()=>move(index+1)});
     };
     move(0);
   }
-  private combatEffect({command,broke,won}:{command:Command;broke:boolean;won:boolean}):void {
-    if(!this.state || (this.state.phase!=='battle'&&this.state.phase!=='explore'))return;
+  private combatEffect({command,broke,won,damage,hits}:{command:Command;broke:boolean;won:boolean;damage:number;hits:number[]}):void {
+    if(this.state?.phase!=='battle')return;
     const w=this.scale.width,h=this.scale.height;
-    const index=this.state.battle?activeHero(this.state):null;
-    const id=index===null?null:this.state.party[index]?.id;
-    const from=this.battleActors.find(a=>a.heroId===id)?.sprite;
-    const x=from?.x??w*.7,y=(from?.y??h*.7)-h*.15;
-    const color=command==='arts'?0x92c8ff:command==='echo'?0xa7f6ef:command==='guard'?0xf0d59d:0xffd4a4;
+    const from=this.battleActors.find(a=>a.heroId===this.state?.party[activeHero(this.state)??-1]?.id)?.sprite;
+    if(!from)return;
+    const color=command==='arts'?0x92c8ff:command==='echo'?0xa7f6ef:0xffd4a4;
+    const fade=(obj:Phaser.GameObjects.GameObject,props:object,duration:number,delay=0)=>{
+      this.transient.add(obj);
+      this.tweens.add({targets:obj,...props,duration,delay,onComplete:()=>{obj.destroy();this.transient.delete(obj);}});
+    };
+    const amount=(x:number,y:number,value:string,enemy:boolean)=>{
+      const label=this.add.text(x,y,value,{fontFamily:'Georgia,serif',fontStyle:'bold',fontSize:w<600?'21px':'32px',color:enemy?'#ffad9c':'#fff1bd',stroke:'#0a1526',strokeThickness:5}).setOrigin(.5).setDepth(30);
+      if(enemy){
+        label.setVisible(false);
+        this.time.delayedCall(175,()=>{if(label.active)label.setVisible(true);});
+      }
+      fade(label,{alpha:0,y:y-(this.reducesMotion?0:40)},420,enemy?290:110);
+    };
+    const x=w*.30,y=h*.45;
+    if(damage)amount(x,y,(broke?'BREAK  ':'')+damage,false);
+    else amount(from.x,from.y-h*.34,'防御',false);
+    if(hits.some(Boolean))this.time.delayedCall(175,()=>this.playCue('impact'));
+    hits.forEach((hit,i)=>{
+      const target=this.battleActors[i]?.sprite;
+      if(hit&&target)amount(target.x,target.y-h*.28,'−'+hit,true);
+    });
+    if(broke)this.playCue('break');
     if(this.reducesMotion)return;
-    if(command==='guard'){
-      const ward=this.add.circle(x,y,28,0xf0d59d,.12).setStrokeStyle(2,0xf0d59d,.8).setDepth(20);
-      this.tweens.add({targets:ward,scale:1.6,alpha:0,duration:450,onComplete:()=>ward.destroy()});
-      return;
+    if(damage){
+      this.tweens.add({targets:from,x:from.x-Math.min(w*.065,68),duration:115,yoyo:true,ease:'Cubic.easeOut'});
+      if(this.foe)this.tweens.add({targets:this.foe,x:x-10,duration:72,yoyo:true});
+      for(let i=0;i<11;i++){
+        const angle=i*2.4,r=42+i*5;
+        const spark=this.add.rectangle(x,y,3,19,color).setRotation(angle+Math.PI/2).setDepth(20);
+        fade(spark,{x:x+Math.cos(angle)*r,y:y+Math.sin(angle)*r,alpha:0,scale:.1},290);
+      }
+    }else{
+      const ward=this.add.circle(from.x,from.y-h*.18,32,0xf0d59d,.12).setStrokeStyle(2,0xf0d59d,.8).setDepth(20);
+      fade(ward,{scale:1.7,alpha:0},350);
     }
-    for(let i=0;i<9;i++){
-      const spark=this.add.circle(x+(i-4)*7,y,3.5,color,.9).setDepth(20);
-      this.tweens.add({targets:spark,x:w*.33+(i-4)*12,y:h*.43+(i%3-1)*18,alpha:0,scale:.25,duration:300+i*25,onComplete:()=>spark.destroy()});
-    }
-    if(broke||won)this.cameras.main.flash(150,190,235,220);
+    if(broke||won)this.cameras.main.flash(120,190,235,220);
   }
   private nearestInteractable(): {id:string;name:string} | null {
     if(!this.state||this.state.phase!=='explore'||!this.avatars[0])return null;
@@ -576,13 +637,16 @@ export class WorldScene extends Phaser.Scene {
   update(time:number,delta:number):void {
     if(!this.state || this.state.phase!=='explore' || this.avatars.length===0) return;
     this.updateProximity();
+    for(const {name,y,opacity} of this.labels){
+      const obscures=this.avatars.some(a=>Math.abs(a.x-name.x)<name.width/2+14 && y<a.y+8 && y>a.y-a.displayHeight*.84);
+      name.setAlpha(obscures?.18:opacity);
+    }
     const lead=this.avatars[0];
     this.game.canvas.dataset.playerX=(lead.x/this.scale.width).toFixed(4);
     this.game.canvas.dataset.playerY=(lead.y/this.scale.height).toFixed(4);
     this.updateAvatarShadows();
     // Manual input always takes priority over an automatic click-to-walk route.
     if(this.isWalking && this.keys.some(key=>key.isDown))this.cancelCallback();
-    if(this.isWalking)return;
     const pauseNpc=document.hidden||!!document.querySelector('dialog[open]')||this.reducesMotion;
     for(const npc of this.npcActors){
       if(pauseNpc)npc.tween.pause();else npc.tween.resume();
@@ -590,7 +654,10 @@ export class WorldScene extends Phaser.Scene {
       this.setFieldFrame(npc.sprite,npc.id,time,!pauseNpc&&Math.abs(dx)>.04,dx,0);
       npc.lastX=npc.sprite.x;
     }
-    if(document.hidden || document.querySelector('dialog[open]'))return;
+    if(this.isWalking||document.hidden||document.querySelector('dialog[open]')){
+      if(this.interactKey)Phaser.Input.Keyboard.JustDown(this.interactKey);
+      return;
+    }
     const typing=document.activeElement;
     if(typing && (typing.tagName==='INPUT'||typing.tagName==='SELECT'||typing.tagName==='TEXTAREA'||(typing.tagName==='BUTTON' && !!typing.closest('#hotspots'))))return;
     let vx=0,vy=0;
@@ -601,19 +668,18 @@ export class WorldScene extends Phaser.Scene {
     if(pressed('DOWN')||pressed('S'))vy++;
     if(this.interactKey && Phaser.Input.Keyboard.JustDown(this.interactKey)) { this.interactNearby();return; }
     if(vx||vy){
-      const m=Math.hypot(vx,vy);const speed=.23*delta;
+      const oldX=lead.x,oldY=lead.y;
+      const m=Math.hypot(vx,vy);const speed=.23*Math.min(delta,42);
       const nx=Phaser.Math.Clamp(lead.x+vx/m*speed,18,this.scale.width-18);
       const ny=Phaser.Math.Clamp(lead.y+vy/m*speed,this.scale.height*.35,this.scale.height*.82);
       if(walkable(this.state.area,nx/this.scale.width,ny/this.scale.height)){lead.x=nx;lead.y=ny;}
       else if(walkable(this.state.area,nx/this.scale.width,lead.y/this.scale.height))lead.x=nx;
       else if(walkable(this.state.area,lead.x/this.scale.width,ny/this.scale.height))lead.y=ny;
-      this.setFieldFrame(lead,'noel',time,true,vx,vy);
-      for(const [i,s] of this.avatars.slice(1).entries()){
-        s.x=Phaser.Math.Linear(s.x,lead.x-45+i*78,.07);
-        s.y=Phaser.Math.Linear(s.y,lead.y+11,.07);
-        this.setFieldFrame(s,i===0?'sena':'ritz',time,true,vx,vy);
-      }
-      if(time-this.lastFootstep>420){this.lastFootstep=time;window.dispatchEvent(new CustomEvent('lv:sfx',{detail:{name:'step'}}));}
+      if(Math.hypot(lead.x-oldX,lead.y-oldY)<.01){
+        this.setFieldFrame(lead,'noel',time,false,vx,vy);
+        if(time-this.lastBump>500)this.playCue('bump');
+        this.lastBump=time;
+      }else this.advanceParty(oldX,oldY,time);
     }else this.avatars.forEach((s,i)=>this.setFieldFrame(s,['noel','sena','ritz'][i],time,false));
   }
 }

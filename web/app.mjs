@@ -1,6 +1,8 @@
-import { AREAS, HOTSPOTS, PARTY, objective, newGame, interact, activeHero, battleAction, retryBattle } from './model.mjs';
+import { assetUrl } from './asset-url.mjs';
+import { chartPanel } from './sky-chart.mjs';
+import { AREAS, HOTSPOTS, PARTY, objective, newGame, interact, activeHero, battleAction, retryBattle, startTrial } from './model.mjs';
 import { saveGame, loadGame } from './save.mjs';
-import { EQUIPMENT, NPC_DIALOGUES, enemyIntent, equipItem, findTreasure, freshProgress, grantVictory, levelForXp, statsFor, visit } from './expansion.mjs';
+import { EQUIPMENT, NPC_DIALOGUES, equipItem, findTreasure, freshProgress, grantVictory, levelForXp, statsFor, visit } from './expansion.mjs';
 import { saveProgress, loadProgress, importAdventure, exportAdventure } from './expansion-save.mjs';
 import { QUESTS, SHOP, freshLiving, acceptQuest, claimQuest, questStatus, buyItem, tacticalIntent } from './living.mjs';
 import { saveLiving, loadLiving } from './living-save.mjs';
@@ -30,19 +32,24 @@ function announce() {
   // Presentation state is deliberately excluded from old IndexedDB snapshots.
   window.dispatchEvent(new CustomEvent('lv:render', { detail: { state, settings } }));
 }
+let noticeTimer;
 function notice(message, isError = false) {
-  const out = $('notice'); out.textContent = message; out.style.color = isError ? '#ffb7a8' : '';
+  const out = $('notice');
+  clearTimeout(noticeTimer);
+  out.classList.remove('quiet');
+  if(!isError)noticeTimer=setTimeout(()=>out.classList.add('quiet'),2600);
+  out.textContent = message; out.style.color = isError ? '#ffb7a8' : '';
 }
 function persistSettings() {
   try { localStorage.setItem('lumen-veil-settings', JSON.stringify(settings)); } catch { /* optional */ }
   document.documentElement.style.setProperty('--text-scale', String(settings.fontScale));
   document.body.classList.toggle('reduce-motion', settings.reduceMotion);
-  if (state) state.difficulty = settings.difficulty;
+  if (state && !state.battle?.origin) state.difficulty = settings.difficulty;
   window.dispatchEvent(new CustomEvent('lv:settings', { detail: settings }));
 }
 async function checkpoint() {
   if (!state) return;
-  const current = state;
+  const current = structuredClone(state);
   try {
     const currentProgress = progress, currentLiving=living;
     saveQueue = saveQueue.catch(() => {}).then(async () => { await saveGame(current); await saveProgress(currentProgress); await saveLiving(currentLiving); });
@@ -58,14 +65,17 @@ function availableHotspots(){
 function renderButtons() {
   $('btn-save').disabled = !state;
   $('btn-journal').disabled = !state;
-  $('btn-gear').disabled = !state;
-  $('btn-quests').disabled = !state;
+  $('btn-gear').disabled = !state||!!state.battle?.origin;
+  $('btn-quests').disabled = !state||!!state.battle?.origin;
   $('btn-shop').disabled = !state || state.area !== 'market' || state.phase !== 'explore';
   $('gold-count').textContent = state ? `${living.gold} G` : ''; 
   $('btn-load').disabled = !saved;
   $('btn-title-continue').disabled = !saved;
 }
 function switchScreen(view) {
+  if(document.documentElement.dataset.screen!==view)window.scrollTo(0,0);
+  document.documentElement.dataset.screen=view;
+  text('hud-area',view==='ending'?'序章　終':state?AREAS[state.area].label:'');
   $('game-screen').classList.toggle('explore-mode', view === 'explore');
   $('title-screen').hidden = view !== 'title';
   $('game-screen').hidden = !['explore', 'battle', 'defeat'].includes(view);
@@ -96,7 +106,7 @@ function updateGuide() {
 }
 function updateOnboarding(){
   const panel=$('field-onboarding');
-  const step=firstSteps(state);
+  const step=state.area==='harbor'||state.area==='corridor'?firstSteps(state):null;
   panel.hidden=!step||onboardingDismissed;
   if(!step||onboardingDismissed)return;
   $('onboarding-step').textContent=`冒険ガイド ${step.step} / ${step.total}`;
@@ -141,6 +151,21 @@ window.addEventListener('lv:navigation-feedback',event=>{
   feedback.textContent=event.detail?.message||'進めない場所です。';
   feedback.hidden=false;
 });
+function renderLine(){
+  const portrait=$('line-portrait');
+  const label=$('line-speaker');
+  const line=state.battle?.log || state.narrative;
+  const speaker=state.phase==='explore' && line.match(/^(ノエル|セナ|リッツ|商人ユイ|航路士|星見のエル)「/u)?.[1];
+  portrait.hidden=!speaker;
+  label.hidden=state.phase!=='explore';
+  if(speaker){
+    setDialoguePortrait(portrait,speaker,dialogueMood(speaker,line),import.meta.env.BASE_URL);
+    label.textContent=speaker;
+  }else if(!label.hidden){
+    label.textContent='✦　'+AREAS[state.area].label;
+  }
+  text('narrative', speaker?line.slice(speaker.length):line);
+}
 function render() {
   if (!state) {
     $('field-onboarding').hidden=true;
@@ -150,7 +175,11 @@ function render() {
   switchScreen(state.phase);
   renderButtons();
   if (state.phase === 'ending') {
-    text('ending-copy', state.records.length === 2
+    $('ending-screen').classList.toggle('beacon',!!state.flags.chart);
+    text('ending-title',state.flags.chart?'おかえり、ミラ。':'名前は、まだここに。');
+    text('ending-copy', state.flags.chart
+      ? '「あの子の字だ」灯台守は、封を切る前から泣いていた。三度またたく東の窓へ、飛空艇の灯で三度、返事をした。'
+      : state.records.length === 2
       ? '消えた手紙と航海士ミラの名を記録した。小さな光を携え、飛空艇は雲海の向こうへ。'
       : '消えた名前を取り戻す手掛かりを求め、飛空艇は雲海の向こうへ。');
     announce(); return;
@@ -166,7 +195,7 @@ function render() {
   text('objective', objective(state));
   updateGuide();
   updateOnboarding();
-  text('narrative', state.battle?.log || state.narrative);
+  renderLine();
   $('battle-panel').hidden = state.phase !== 'battle';
   $('defeat-panel').hidden = state.phase !== 'defeat';
   $('hotspots').hidden = state.phase !== 'explore';
@@ -186,10 +215,10 @@ function render() {
   }
   const party = $('party'); party.replaceChildren();
   for (const [i, hero] of state.party.entries()) {
-    if (i === 2 && !state.flags.ritz) continue;
+    if ((i===1&&!state.flags.sena)||(i === 2 && !state.flags.ritz)) continue;
     const row = document.createElement('div'); row.className = 'party-member';
     const portrait = document.createElement('span'); portrait.className = 'party-symbol portrait';
-    const image = document.createElement('img'); image.src = `${import.meta.env.BASE_URL}assets/portrait-${hero.id}.webp`;
+    const image = document.createElement('img'); image.src = assetUrl(`portrait-${hero.id}.webp`);
     image.alt = ''; image.loading = 'lazy'; portrait.append(image);
     if (state.phase === 'battle' && i === activeHero(state)) row.classList.add('is-active');
     const info = document.createElement('div');
@@ -211,14 +240,18 @@ function render() {
   text('resonance-number', `${state.resonance}%`);
   if (state.battle) {
     const b = state.battle;
-    text('foe-name', b.name);
+    text('foe-name', b.origin ? b.name+'　'+(b.count+1)+' / 12 手' : b.name);
+    text('hp-number',b.hp+' / '+b.maxHp);
+    text('break-number',b.break+' / '+b.maxBreak);
     $('foe-hp').max = b.maxHp; $('foe-hp').value = b.hp;
     $('foe-break').max = b.maxBreak; $('foe-break').value = b.break;
-    const plan = enemyIntent({ ...state, battle: { ...b, count: b.count + (b.count % 2 === 0 ? 2 : 1) } });
-    const tactics=tacticalIntent(state,progress);
-    text('foe-intent', b.stagger ? 'BREAK! 敵の次の行動を妨害できる。' : tactics ? `敵AI予告：${tactics.name} → ${state.party[tactics.target].name}${tactics.piercing?'（防御貫通）':''}` : '敵の行動を観察する');
+    const turns=2-b.count%2;
+    const tactics=tacticalIntent({...state,battle:{...b,count:b.count+turns}});
+    text('foe-intent', b.stagger ? 'BREAK! 敵の次の行動を妨害できる。' : tactics?.boost ? `${turns}手後　共鳴鐘撃 → 全員　${b.guard.length?'防御中':'防御で軽減・残響で阻止'}` : tactics ? `予測・${turns}手後　${tactics.name} → ${state.party[tactics.target].name}${tactics.piercing?'（防御貫通）':''}` : '敵の行動を観察する');
     const heroId = activeHero(state);
-    text('active-hero', heroId === null ? '操作できる仲間がいない。' : `${state.party[heroId].name} のターン  /  WAIT`);
+    text('active-hero', heroId === null ? '操作できる仲間がいない。' : `${state.party[heroId].name} の手番`);
+    const labels=['崩し 12',heroId===null?'術技':state.party[heroId].art+' · MP 8',state.resonance<100?'共鳴 '+state.resonance+'%':!b.lastAction?'先に攻撃・術技':b.kind==='boss'?'確定 BREAK':'直前の技を再演','軽減 · MP +10'];
+    document.querySelectorAll('#commands small').forEach((el,i)=>el.textContent=labels[i]);
     const echo = document.querySelector('[data-command="echo"]');
     echo.disabled = state.resonance < 100 || !b.lastAction;
     const arts = document.querySelector('[data-command="arts"]'); arts.disabled = heroId === null || state.party[heroId].mp < 8;
@@ -254,7 +287,7 @@ window.addEventListener('lv:proximity',event=>{
   $('btn-interact').disabled=!nearbyTarget;
 });
 function selectHotspot(id) {
-  if (!state || state.phase !== 'explore') return;
+  if (!state || state.phase !== 'explore' || $('overlay').open) return;
   // Cancel any in-flight movement before changing the scene or quest state.
   window.dispatchEvent(new Event('lv:cancel-walk'));
   const old = state;
@@ -273,6 +306,25 @@ function selectHotspot(id) {
   render();
   const dialogue = NPC_DIALOGUES[old.area]?.[id];
   if (dialogue) showConversation(dialogue);
+  if(id==='boss'&&old.flags.boss&&old.area==='vault'){
+    const box=document.createElement('div');
+    const rules=document.createElement('p');
+    rules.textContent='十二手で残影を倒そう。HP・MP全快、共鳴ゼロで挑戦。装備とレベルを引き継ぎ、終了時に元の状態へ戻ります。九手以内で最高評価 S。';
+    const start=document.createElement('button');
+    start.className='primary-btn';
+    start.textContent='残影に挑む';
+    start.onclick=()=>{$('overlay').close();state=startTrial(state);render();};
+    box.append(rules,start);
+    modal('忘鐘・残影　／　再戦',box);
+  }
+  if(id==='chart' && state.area==='dock' && !state.flags.chart && state.records.length===2){
+    modal('ミラの航路',chartPanel(()=>{
+      $('overlay').close();
+      state={...state,flags:{...state.flags,chart:true},narrative:'リッツ「行こうよ、灯台へ。うちの船なら、雲の下まで降りられる」'};
+      render();
+      void checkpoint();
+    },name=>window.dispatchEvent(new CustomEvent('lv:sfx',{detail:{name}}))));
+  }
   if (state.phase !== 'battle') void checkpoint();
 }
 window.addEventListener('lv:hotspot', event => selectHotspot(event.detail.id));
@@ -285,6 +337,7 @@ function start() {
 }
 async function resume() {
   try {
+    await saveQueue.catch(()=>{});
     const result = await loadGame();
     if (!result) { notice('再開できる記録がありません。', true); return; }
     const loadedProgress = await loadProgress();
@@ -293,9 +346,27 @@ async function resume() {
     persistSettings(); beep(true); render(); window.dispatchEvent(new Event('lv:reset-field')); notice('保存された記憶を読み込みました。');
   } catch (e) { notice(`読み込めません：${e?.message || '不明なエラー'}`, true); }
 }
-$('btn-start').addEventListener('click', start);
-$('btn-new').addEventListener('click', start);
-$('btn-ending-new').addEventListener('click', start);
+$('title-settings').addEventListener('click',()=>$('btn-settings').click());
+function begin(){
+  if(!saved){start();return;}
+  const box=document.createElement('div');
+  box.className='modal-actions';
+  const reset=document.createElement('button');
+  reset.textContent='今の記録を上書きして始める';
+  reset.onclick=()=>{$('overlay').close();start();};
+  box.append(reset);
+  modal('最初から冒険しますか？',box);
+}
+$('btn-start').addEventListener('click', begin);
+$('btn-new').addEventListener('click', begin);
+$('btn-return').addEventListener('click',()=>{
+  if(state?.phase!=='ending')return;
+  state={...state,phase:'explore',area:'dock',flags:{...state.flags,escaped:false},
+    narrative:state.flags.chart?'灯台のある島への航路を記録した。':'出航まで、まだ少し時間がある。手紙と名札を集めて、星図を調べよう。'};
+  render();
+  window.dispatchEvent(new Event('lv:reset-field'));
+  void checkpoint();
+});
 $('btn-retry').addEventListener('click', () => { state = retryBattle(state); beep(true); render(); });
 $('btn-load').addEventListener('click', () => { void resume(); });
 $('btn-title-continue').addEventListener('click', () => { void resume(); });
@@ -306,13 +377,19 @@ $('commands').addEventListener('click', event => {
   if (window.__lvAtbReady && !window.__lvAtbReady()) return;
   const before = state;
   state = battleAction(state, command.dataset.command, progress);
-  if (before.phase === 'battle' && state.phase === 'explore') progress = grantVictory(progress, before.battle.kind);
+  const finished=state.phase==='explore';
+  const trial=!!before.battle.origin;
+  const won=finished&&(!trial||!!state.trialRank);
+  if(won&&!trial)progress=grantVictory(progress,before.battle.kind);
+
   window.dispatchEvent(new CustomEvent('lv:combat', { detail: {
     command: command.dataset.command,
-    broke: !!state.battle?.stagger && !before.battle?.stagger,
-    won: before.phase === 'battle' && state.phase === 'explore',
+    damage:before.battle.hp-(state.battle?.hp??0),
+    hits:before.party.map((hero,i)=>Math.max(0,hero.hp-state.party[i].hp)),
+    broke: !!state.battle?.log.includes('BREAK'),
+    won,
   } }));
-  window.dispatchEvent(new CustomEvent('lv:sfx', { detail: { name: state.phase === 'explore' ? 'victory' : command.dataset.command } }));
+  window.dispatchEvent(new CustomEvent('lv:sfx', { detail: { name: finished ? (won?'victory':'fail') : command.dataset.command } }));
   render();
   if (state.phase === 'explore') void checkpoint();
 });
@@ -467,8 +544,15 @@ function openAdventureMenu(){
   const panel=document.createElement('div');
   panel.className='adventure-menu';
   const description=document.createElement('p');
-  description.textContent='やりたいことを選んでください。探索中は「次にすること」から目的地へ案内できます。';
+  description.textContent=state?.phase==='battle'?'戦闘中のセーブは戦闘開始前の探索に戻ります。':'旅の支度と記録';
   panel.append(description);
+  if(state?.battle?.origin){
+    const retreat=document.createElement('button');
+    retreat.className='adventure-menu-item';
+    retreat.textContent='再戦を中断して保管庫に戻る';
+    retreat.onclick=()=>{state=state.battle.origin;$('overlay').close();render();};
+    panel.append(retreat);
+  }
   const actions=[
     ['btn-save','セーブする','現在の冒険をこの端末に保存'],
     ['btn-load','続きから','保存した冒険を再開'],
@@ -483,7 +567,7 @@ function openAdventureMenu(){
     if(!target)continue;
     const button=document.createElement('button');
     button.type='button';button.className='adventure-menu-item';
-    button.disabled=target.disabled;
+    button.disabled=target.disabled;button.dataset.action=id;
     const title=document.createElement('strong');title.textContent=label;
     const small=document.createElement('small');small.textContent=detail;
     button.append(title,small);
@@ -494,6 +578,7 @@ function openAdventureMenu(){
 }
 $('btn-main-menu').addEventListener('click',openAdventureMenu);
 function modal(title, body) {
+  window.dispatchEvent(new Event('lv:cancel-walk'));
   text('modal-title', title); $('modal-content').replaceChildren(); $('modal-content').append(body);
   if (!$('overlay').open) $('overlay').showModal();
 }
@@ -507,6 +592,11 @@ $('btn-journal').addEventListener('click', () => {
   const list = document.createElement('div'); list.className = 'modal-list';
   for (const entry of records) { const p = document.createElement('p'); p.textContent = state.records.includes(entry.id) ? `${entry.title} — ${entry.content}` : 'まだ見つけていない記憶'; list.append(p); }
   container.append(list);
+  if(state.flags.chart){
+    const entry=document.createElement('p');
+    entry.textContent='ミラの航路 — 東の窓に、三度の灯火。';
+    list.append(entry);
+  }
   const actions = document.createElement('div'); actions.className = 'modal-actions';
   const exportButton = document.createElement('button'); exportButton.textContent = 'セーブJSONを書き出す';
   exportButton.addEventListener('click', () => {
@@ -559,14 +649,30 @@ $('btn-settings').addEventListener('click', () => {
     options.append(option);
   }
   options.addEventListener('change', () => { settings.difficulty = options.value; persistSettings(); if (state) void checkpoint(); });
+  options.disabled=!!state?.battle?.origin;
   difficulty.append(options); container.append(difficulty);
   modal('設定', container);
 });
 document.addEventListener('keydown', event => {
-  if ($('overlay').open || !state) return;
+  if ($('overlay').open || event.altKey || event.ctrlKey || event.metaKey) return;
+  if(!state){
+    const options=[...document.querySelectorAll('.title-actions button:enabled')];
+    const index=options.indexOf(document.activeElement);
+    if(['ArrowUp','ArrowDown'].includes(event.key)){
+      event.preventDefault();
+      options[index<0?0:(index+options.length+(event.key==='ArrowUp'?-1:1))%options.length].focus();
+    }else if(event.key==='Enter'&&index<0&&!event.repeat){event.preventDefault();options[0].click();}
+    return;
+  }
+  if(event.key==='Escape'&&!event.repeat){event.preventDefault();openAdventureMenu();return;}
+  if(event.repeat)return;
   if (state.phase === 'battle' && /^[1-4]$/.test(event.key) && !event.altKey && !event.ctrlKey && !event.metaKey) {
     const command = $('commands').querySelectorAll('button')[Number(event.key) - 1];
     if (command && !command.disabled) { command.click(); event.preventDefault(); }
+    else if(window.__lvAtbReady?.()){
+      notice(event.key==='3'?'残響には共鳴100％と直前の攻撃か術技が必要です。':'MPが足りません。防御で回復できます。');
+      beep();
+    }
   }
   if (state.phase === 'explore' && $('hotspots').contains(document.activeElement) && ['ArrowDown', 'ArrowRight', 'ArrowUp', 'ArrowLeft'].includes(event.key)) {
     const buttons = [...$('hotspots').querySelectorAll('button')];

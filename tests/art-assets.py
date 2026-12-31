@@ -28,3 +28,13 @@ for name in ['scene-market','scene-observatory']:
     assert Image.open(path).size == (1440,960)
     assert path.stat().st_size < 512*1024
 print('PASS: six transparent 16-frame sheets, aligned feet, 24 distinct expressions, backgrounds and byte budgets')
+for name in ['harbor','market','observatory','corridor','vault','dock']:
+    field=Image.open(assets / 'field' / f'{name}.webp')
+    assert field.size==(1254,413),name
+for name in ['globe','desk','flowers','gears','cargo','lamp','warden','chest']:
+    prop=Image.open(assets / 'field' / f'{name}.webp')
+    assert prop.mode=='RGBA',name
+    low,high=prop.getchannel('A').getextrema()
+    assert low==0 and high>=250,name
+assert Image.open(assets/'lighthouse.webp').width>=1600
+print('PASS: panoramic areas, props, warden and ending illustration')

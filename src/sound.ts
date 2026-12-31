@@ -91,6 +91,19 @@ export class OriginalScore {
   effect(name:string):void{
     if(!this.context||this.context.state!=='running'||this.volume<=0||this.isHidden)return;
     const now=this.context.currentTime+.005;
+    if(['impact','bump','step','attack'].includes(name)&&this.master){
+      const soft=name==='step'||name==='bump';
+      const duration=soft?.064:.18;
+      const osc=this.context.createOscillator(),gain=this.context.createGain();
+      osc.type=soft?'sine':'triangle';
+      osc.frequency.setValueAtTime(name==='step'?136:name==='bump'?94:320,now);
+      osc.frequency.exponentialRampToValueAtTime(40,now+duration);
+      gain.gain.setValueAtTime(soft?.22:.52,now);
+      gain.gain.exponentialRampToValueAtTime(.001,now+duration);
+      osc.connect(gain).connect(this.master);
+      osc.start(now);osc.stop(now+duration);
+      if(name!=='attack')return;
+    }
     const patterns:Record<string,number[]>={
       select:[75],confirm:[71,79],attack:[57,67],arts:[64,71,83],echo:[59,66,74,86],guard:[48,60],
       break:[48,64,79],victory:[64,69,76,81],step:[47],pickup:[71,76,83],fail:[51,48],

@@ -74,6 +74,6 @@ export function tacticalIntent(state,progress=null){
   const candidates=open.length?open:active;
   const target=danger?candidates.reduce((best,i)=>state.party[i].hp<state.party[best].hp?i:best):candidates[Math.max(0,Math.floor(b.count/2)-1)%candidates.length];
   const scale=state.difficulty==='easy'?.7:state.difficulty==='hard'?1.35:1;
-  const base=boss?(heavy?36:danger?27:22):(piercing?20:14);
+  const base=boss?(heavy?76:danger?47:32):(piercing?20:14);
   return {target,damage:Math.round(base*scale),piercing,boost:heavy,focus:danger,name:heavy?'共鳴鐘撃':piercing?'装甲貫通':danger?'忘却の追撃':'単体攻撃'};
 }

@@ -1,3 +1,4 @@
+import { activeHero } from '../web/model.mjs';
 import type { GameView } from './types';
 
 /** A deterministic presentation-time ATB gate. No v1 save fields are changed. */
@@ -43,7 +44,7 @@ export class AtbDirector {
     if(bar)bar.value=Math.round(this.fraction*100);
     if(status)status.textContent=this.ready?'WAIT / READY':'CHARGING';
     if(name && state?.battle){
-      const actor=state.party[state.battle.actorIndex]?.name;
+      const actor=state.party[activeHero(state) ?? -1]?.name;
       name.textContent=actor||'WAIT';
     }
     const panel=document.getElementById('battle-panel');
@@ -51,7 +52,7 @@ export class AtbDirector {
     if (state?.phase !== 'battle') return;
     for(const button of document.querySelectorAll<HTMLButtonElement>('[data-command]')){
       const action=button.dataset.command;
-      const hero=state.party[state.battle!.actorIndex];
+      const hero=state.party[activeHero(state) ?? -1];
       const enough=action==='echo'?state.resonance>=100&&!!state.battle!.lastAction:
         action==='arts'?!!hero&&hero.mp>=8:true;
       button.disabled=!this.ready||!enough;

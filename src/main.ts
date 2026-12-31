@@ -40,6 +40,9 @@ const step = (now: number):void => {
 };
 window.requestAnimationFrame(step);
 window.addEventListener('pagehide', () => { stopped = true; });
+window.addEventListener('pageshow',()=>{
+  if(stopped){stopped=false;window.requestAnimationFrame(step);}
+});
 
 // Creating a Phaser canvas inside an initially hidden screen can yield a zero-size
 // WebGL context. Wait until the first game render has made #game-screen visible.

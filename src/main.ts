@@ -1,7 +1,9 @@
+import {pollPad} from './gamepad';
 import { AtbDirector } from './atb';
 import { OriginalScore } from './sound';
 import type { GameEvent, GameView, Settings } from './types';
 import './styles.css';
+import './flight.css';
 
 // Instantiate presentation layers *before* the original app begins emitting state.
 // Neither renderer, ATB nor audio ever mutate the saved v1 model.
@@ -32,9 +34,11 @@ window.addEventListener('lv:settings', (event: Event) => {
 window.addEventListener('lv:sfx', (event: Event) => {
   score.effect((event as CustomEvent<{ name: string }>).detail.name);
 });
+window.addEventListener('lv:sky-music',e=>score.setFlight((e as CustomEvent<number>).detail));
 let stopped = false;
 const step = (now: number):void => {
   if(stopped)return;
+  pollPad(now,windowWithBridge.__lvLatestState??null);
   atb.frame(now);
   window.requestAnimationFrame(step);
 };

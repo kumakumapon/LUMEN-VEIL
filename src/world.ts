@@ -1,3 +1,4 @@
+import {stick} from './gamepad';
 import { assetUrl } from '../web/asset-url.mjs';
 import Phaser from 'phaser';
 import { activeHero } from '../web/model.mjs';
@@ -99,6 +100,7 @@ export class WorldScene extends Phaser.Scene {
     };
   }
   preload(): void {
+    for(const name of ['ship','cloud'])this.load.image('sky-'+name,assetUrl('flight/'+name+'.webp'));
     for (const [area,name] of Object.entries(ASSET_NAMES)) this.load.image(name, assetUrl('field/'+area+'.webp'));
     for(const prop of ['cargo','chest','lamp','warden','desk','globe','flowers','gears'])this.load.image(prop,assetUrl('field/'+prop+'.webp'));
     for (const id of ['noel','sena','ritz','bell']) this.load.image('battle-'+id, assetUrl('battle-'+id+'.webp'));
@@ -253,6 +255,20 @@ export class WorldScene extends Phaser.Scene {
     }
   }
   private drawPlaza(w:number,h:number,area:Area):void {
+    if(!this.reducesMotion&&['harbor','dock','observatory'].includes(area)){
+      const night=area==='observatory';
+      const center=area==='harbor'?.51:night?.73:.38;
+      for(const [key,size,alt,range,duration] of [['sky-cloud',.31,.14,.19,46000],['sky-ship',.052,.106,.09,23000]] as const){
+        if(!this.textures.exists(key))continue;
+        const item=this.track(this.add.image(w*(center-range),h*alt,key).setDepth(.5));
+        item.setScale(w*size/item.width);
+        item.setAlpha((night?.52:1)*(key==='sky-cloud'?.35:.82));
+        if(night)item.setTint(0x779bdf);
+        this.tweens.add({targets:item,x:w*(center+range),duration,ease:'Sine.easeInOut',repeat:-1,yoyo:true,
+          flipX:key==='sky-ship'});
+        this.tweens.add({targets:item,y:h*(alt+.018),duration:4400,ease:'Sine.easeInOut',repeat:-1,yoyo:true});
+      }
+    }
     const light=(x:number,y:number,width:number,height:number,alpha:number)=>{
       const spot=this.track(this.add.image(x,y,'glow').setDisplaySize(width,height)
         .setAlpha(alpha).setDepth(4.1).setBlendMode(Phaser.BlendModes.ADD));
@@ -503,11 +519,18 @@ export class WorldScene extends Phaser.Scene {
     const last=this.facingBySprite.get(sprite)??'down';
     const facing=facingFromDelta(dx,dy,last);
     this.facingBySprite.set(sprite,facing);
-    const phase=this.avatars.includes(sprite)?this.stride/(this.scale.width<550?13:19):time/180;
-    const frame=moving&&!this.reducesMotion?Math.floor(phase)%4:0;
+    const member=this.avatars.indexOf(sprite);
+    const phase=member>=0?this.stride/(this.scale.width<550?15:23.5)+member*.63:time/180;
+    const sideways=(facing==='left'||facing==='right')&&this.paintedAtlases.has(id as FieldActor);
+    // Side views have a second extended stride at frame 2. Pass feet
+    // beneath the hips between contacts, rather than sliding both boots.
+    const cycle=sideways?[0,2,1,1,0,2,3,3]:[0,0,1,1,2,2,3,3];
+    const frame=moving&&!this.reducesMotion?cycle[Math.floor(phase*2)%8]:0;
     const texture=this.spriteFrame(id as FieldActor,facing,frame);
-    if(this.textures.exists(texture.key))sprite.setTexture(texture.key,texture.frame);
-    sprite.setAngle(0);
+    if((sprite.texture.key!==texture.key||sprite.frame.name!==String(texture.frame))&&this.textures.exists(texture.key))
+      sprite.setTexture(texture.key,texture.frame);
+    const lift=moving&&!this.reducesMotion?.018*Math.cos((phase-.2)*Math.PI/2)**2:0;
+    sprite.setOrigin(.5,(this.paintedAtlases.has(id as FieldActor)?352/384:1)+lift);
     if(id==='noel')this.game.canvas.dataset.heroFacing=facing;
   }
   // Follow the actual route, including turns around cargo, at a fixed distance.
@@ -558,7 +581,7 @@ export class WorldScene extends Phaser.Scene {
     const move=(index:number):void=>{
       if(generation!==this.walkGeneration)return;
       if(!this.state||this.state.phase!=='explore'||this.state.area!==area){this.isWalking=false;return;}
-      if(index>=route.length){this.isWalking=false;this.setFieldFrame(lead,'noel',this.time.now,false);onArrive?.();return;}
+      if(index>=route.length){this.isWalking=false;this.avatars.forEach((s,i)=>this.setFieldFrame(s,['noel','sena','ritz'][i],this.time.now,false));onArrive?.();return;}
       const point=route[index], px=point.x*w,py=point.y*h;
       const distance=Phaser.Math.Distance.Between(lead.x,lead.y,px,py);
       const duration=this.reducesMotion?25:Math.max(30,distance*3.3);
@@ -646,7 +669,7 @@ export class WorldScene extends Phaser.Scene {
     this.game.canvas.dataset.playerY=(lead.y/this.scale.height).toFixed(4);
     this.updateAvatarShadows();
     // Manual input always takes priority over an automatic click-to-walk route.
-    if(this.isWalking && this.keys.some(key=>key.isDown))this.cancelCallback();
+    if(this.isWalking && (stick.x||stick.y||this.keys.some(key=>key.isDown)))this.cancelCallback();
     const pauseNpc=document.hidden||!!document.querySelector('dialog[open]')||this.reducesMotion;
     for(const npc of this.npcActors){
       if(pauseNpc)npc.tween.pause();else npc.tween.resume();
@@ -660,7 +683,7 @@ export class WorldScene extends Phaser.Scene {
     }
     const typing=document.activeElement;
     if(typing && (typing.tagName==='INPUT'||typing.tagName==='SELECT'||typing.tagName==='TEXTAREA'||(typing.tagName==='BUTTON' && !!typing.closest('#hotspots'))))return;
-    let vx=0,vy=0;
+    let vx=stick.x,vy=stick.y;
     const pressed=(k:string)=>this.keys.some(key=>key.isDown&&key.keyCode===Phaser.Input.Keyboard.KeyCodes[k as keyof typeof Phaser.Input.Keyboard.KeyCodes]);
     if(pressed('LEFT')||pressed('A'))vx--;
     if(pressed('RIGHT')||pressed('D'))vx++;
@@ -669,7 +692,7 @@ export class WorldScene extends Phaser.Scene {
     if(this.interactKey && Phaser.Input.Keyboard.JustDown(this.interactKey)) { this.interactNearby();return; }
     if(vx||vy){
       const oldX=lead.x,oldY=lead.y;
-      const m=Math.hypot(vx,vy);const speed=.23*Math.min(delta,42);
+      const m=Math.max(1,Math.hypot(vx,vy));const speed=.23*Math.min(delta,42);
       const nx=Phaser.Math.Clamp(lead.x+vx/m*speed,18,this.scale.width-18);
       const ny=Phaser.Math.Clamp(lead.y+vy/m*speed,this.scale.height*.35,this.scale.height*.82);
       if(walkable(this.state.area,nx/this.scale.width,ny/this.scale.height)){lead.x=nx;lead.y=ny;}

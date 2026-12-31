@@ -1,3 +1,4 @@
+import {installFlight} from './flight.mjs';
 import { assetUrl } from './asset-url.mjs';
 import { chartPanel } from './sky-chart.mjs';
 import { AREAS, HOTSPOTS, PARTY, objective, newGame, interact, activeHero, battleAction, retryBattle, startTrial } from './model.mjs';
@@ -123,6 +124,7 @@ $('btn-onboarding-route').addEventListener('click',()=>$('btn-guide-route').clic
 function showControls() {
   const content=document.createElement('div');content.className='control-guide';
   for(const [heading,description] of [
+    ['ゲームパッド','左スティック・十字キーで移動。A で決定、B で閉じる、X で周辺、Y で案内、Start でメニュー。戦闘は A 攻撃、X 術技、Y 残響、B 防御。'],
     ['1 · 歩く','PC：WASD・矢印キー。スマートフォン：行きたい場所をタップ。'],
     ['2 · 話す・調べる','NPCや光る印に近づき、Eキーか「話す・調べる」を押す。目印をタップしても移動できる。'],
     ['3 · 目的地がわからない','「目的地へ案内」を押すと、次に進む場所まで自動で歩く。'],
@@ -689,4 +691,5 @@ try {
 } catch (e) { notice(`保存領域を確認できません：${e.message}`, true); }
 persistSettings();
 render();
+installFlight(()=>state,()=>settings);
 document.documentElement.dataset.lumenReady = 'true';

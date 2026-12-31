@@ -25,7 +25,7 @@ const css=read('dist/assets/'+sheet).replace(/\/LUMEN-VEIL\/assets\/([\w./-]+)/g
   return files[key];
 });
 const dynamicArt=Object.fromEntries(Object.entries(files).filter(([name])=>
-  /^(field\/|expressions\/|sprites\/|portrait-|battle-(noel|sena|ritz|bell))/.test(name)
+  /^(flight\/|field\/|expressions\/|sprites\/|portrait-|battle-(noel|sena|ritz|bell))/.test(name)
 ));
 const licenses=['LICENSE','node_modules/phaser/LICENSE.md','node_modules/@fontsource/cinzel/LICENSE']
   .map(read).join('\n').replaceAll('--','—');

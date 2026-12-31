@@ -171,7 +171,10 @@ with sync_playwright() as p:
     expect(page.locator('.cinematic-conversation')).to_have_attribute('data-mood','calm')
     expect(page.locator('body')).to_have_class('dialogue-focus')
     expect(page.locator('.dialogue-portrait')).to_have_attribute('data-art-source','expression-avif')
-    assert page.locator('.dialogue-portrait').get_attribute('src').endswith('expressions/merchant-calm.avif')
+    assert page.locator('.dialogue-portrait').evaluate('''img=>{
+        const path='expressions/merchant-calm.avif';
+        return window.__lvFiles ? img.src===window.__lvFiles[path] : img.src.endsWith(path);
+    }''')
     page.wait_for_function("document.querySelector('.dialogue-portrait')?.naturalWidth === 384",timeout=12000)
     expect(page.locator('.cinematic-dialogue-progress')).to_have_text('01 / 03')
     expect(page.locator('.dialogue-cinematic')).to_be_visible()
@@ -400,6 +403,8 @@ with sync_playwright() as p:
     fallback=browser.new_page(viewport={'width':1024,'height':768})
     fallback.route('**/sprites/noel.webp',lambda route:route.abort())
     fallback.goto(ROOT,wait_until='domcontentloaded')
+    # Embedded copies do not produce a network request. Simulate their loss too.
+    fallback.evaluate("for(const k of Object.keys(window.__lvFiles||{}))if(k==='sprites/noel.webp')delete window.__lvFiles[k]")
     fallback.locator('#btn-start').click()
     expect(fallback.locator('#phaser-stage canvas')).to_have_attribute('data-sprite-source','mixed-atlas-fallback',timeout=15000)
     assert fallback.locator('#phaser-stage canvas').get_attribute('data-painted-atlas-count') == '5'
@@ -411,6 +416,8 @@ with sync_playwright() as p:
     procedural=browser.new_page(viewport={'width':390,'height':844},reduced_motion='reduce')
     procedural.route('**/sprites/**',lambda route:route.abort())
     procedural.goto(ROOT,wait_until='domcontentloaded')
+    # Embedded copies do not produce a network request. Simulate their loss too.
+    procedural.evaluate("for(const k of Object.keys(window.__lvFiles||{}))if(k.startsWith('sprites/'))delete window.__lvFiles[k]")
     procedural.locator('#btn-start').click()
     expect(procedural.locator('#phaser-stage canvas')).to_have_attribute('data-sprite-source','canvas-fallback',timeout=15000)
     procedural.keyboard.down('d')

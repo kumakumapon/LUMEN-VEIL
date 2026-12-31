@@ -38,6 +38,7 @@
           <button id="btn-title-continue" type="button" disabled>続きから</button>
           <button id="btn-start" type="button">旅を始める</button>
           <button id="title-settings" type="button">設定</button>
+          <button id="title-flight" type="button">帰らずの航路<small>後日譚　·　全12航路</small></button>
         </div>
       </div>
       <div class="title-footer">序章　<span>✦</span>　消える港</div>
@@ -121,10 +122,11 @@
     </section>
 
     <section id="ending-screen" class="ending-screen screen" hidden aria-labelledby="ending-title">
-      <div class="ending-inner"><p class="eyebrow">CHAPTER 00 — END</p><h2 id="ending-title">名前は、まだここに。</h2><p id="ending-copy">飛空艇は雲海の向こうへ。</p><p>消えた故郷を覚えている者たちの旅は、ここから始まる。</p><div class="ending-options"><button id="btn-return" class="primary-btn" type="button">出航前に戻る</button><a class="secondary-btn" href="./">タイトルへ</a></div></div>
+      <div class="ending-inner"><p class="eyebrow">CHAPTER 00 — END</p><h2 id="ending-title">名前は、まだここに。</h2><p id="ending-copy">飛空艇は雲海の向こうへ。</p><p>消えた故郷を覚えている者たちの旅は、ここから始まる。</p><div class="ending-options"><button type="button" class="primary-btn" id="continue-flight">帰らずの航路へ</button><button id="btn-return" class="primary-btn" type="button">出航前に戻る</button><a class="secondary-btn" href="./">タイトルへ</a></div></div>
     </section>
   </main>
   <footer class="site-footer"><span>© LUMEN VEIL • AN ORIGINAL FANTASY RPG</span><span id="notice" role="status" aria-live="polite">記憶は、この端末に保存されます。</span><span></span></footer>
+  <section id="flight" tabindex="-1" aria-label="帰らずの航路" hidden></section>
   <dialog id="overlay" class="modal" aria-labelledby="modal-title"><div class="modal-head"><h2 id="modal-title"></h2><button id="btn-close" type="button" aria-label="閉じる">✕</button></div><div id="modal-content"></div></dialog>
   <input id="import-file" type="file" accept="application/json,.json" hidden aria-label="セーブファイル読込み" />
   <script type="module" src="/src/main.ts"></script>

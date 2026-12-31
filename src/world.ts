@@ -86,6 +86,7 @@ export class WorldScene extends Phaser.Scene {
     this.pointerCallback = pointer => this.pointAndWalk(pointer);
     this.cancelCallback = () => {
       this.selectedSite=null;
+      delete this.game.canvas.dataset.selectedSite;
       this.walkGeneration++;
       if(this.state?.phase==='explore')this.avatars.forEach(a=>this.tweens.killTweensOf(a));
       this.isWalking=false;
@@ -218,6 +219,7 @@ export class WorldScene extends Phaser.Scene {
     this.trail=[];this.stride=0;
     this.tweens.killAll(); this.isWalking = false;
     this.proximityId=null;this.selectedSite=null;
+    delete this.game.canvas.dataset.selectedSite;
     window.dispatchEvent(new CustomEvent('lv:proximity',{detail:{id:null,name:null}}));
     delete this.game.canvas.dataset.battleArt; delete this.game.canvas.dataset.enemyArt; delete this.game.canvas.dataset.battleBackground;
   }
@@ -489,7 +491,7 @@ export class WorldScene extends Phaser.Scene {
   }
   private walkTo({id,area}:{id:string;area:Area}):void {
     if (!this.state || this.state.phase!=='explore' || this.state.area!==area) return;
-    this.selectedSite=id;this.game.canvas.dataset.selectedSite=id;
+    this.selectedSite=id;
     const target=SITES[area][id];
     if (!target || !this.avatars[0]) return;
     const w=this.scale.width,h=this.scale.height;
@@ -510,10 +512,12 @@ export class WorldScene extends Phaser.Scene {
       return;
     }
     this.animateWalk(best.x*w,best.y*h);
+    this.game.canvas.dataset.selectedSite=id;
   }
   private pointAndWalk(pointer: Phaser.Input.Pointer):void {
     if (!this.state || this.state.phase!=='explore') return;
     this.selectedSite=null;
+    delete this.game.canvas.dataset.selectedSite;
     const w=this.scale.width,h=this.scale.height, x=pointer.x,y=pointer.y;
     if(y>h*.84) return; // leave the bottom dialogue/scene copy unobstructed
     // Ground taps ALWAYS move. Interaction requires confirmation at the destination.
@@ -564,14 +568,14 @@ export class WorldScene extends Phaser.Scene {
     }
     this.updateAvatarShadows();
   }
-  private animateWalk(x:number,y:number,onArrive?:()=>void):void {
+  private animateWalk(x:number,y:number):void {
     const lead=this.avatars[0];
     if(!lead||!this.state)return;
     const w=this.scale.width,h=this.scale.height;
     const area=this.state.area;
     const route=routeTo(area,{x:lead.x/w,y:lead.y/h},{x:x/w,y:y/h});
     if(!route.length && Math.hypot(x-lead.x,y-lead.y)<Math.max(12,w*.012)){
-      onArrive?.();
+      this.updateProximity();
       return;
     }
     if(!route.length){
@@ -582,10 +586,11 @@ export class WorldScene extends Phaser.Scene {
     const generation=this.walkGeneration;
     this.tweens.killTweensOf(lead);
     this.isWalking=true;
+    this.updateProximity();
     const move=(index:number):void=>{
       if(generation!==this.walkGeneration)return;
       if(!this.state||this.state.phase!=='explore'||this.state.area!==area){this.isWalking=false;return;}
-      if(index>=route.length){this.isWalking=false;this.avatars.forEach((s,i)=>this.setFieldFrame(s,['noel','sena','ritz'][i],this.time.now,false));onArrive?.();return;}
+      if(index>=route.length){this.isWalking=false;this.avatars.forEach((s,i)=>this.setFieldFrame(s,['noel','sena','ritz'][i],this.time.now,false));this.updateProximity();return;}
       const point=route[index], px=point.x*w,py=point.y*h;
       const distance=Phaser.Math.Distance.Between(lead.x,lead.y,px,py);
       const duration=this.reducesMotion?25:Math.max(30,distance*3.3);
@@ -677,6 +682,7 @@ export class WorldScene extends Phaser.Scene {
     // Manual input always takes priority over an automatic click-to-walk route.
     if(stick.x||stick.y||this.keys.some(key=>key.isDown)){
       this.selectedSite=null;
+      delete this.game.canvas.dataset.selectedSite;
       if(this.isWalking)this.cancelCallback();
     }
     if(this.isWalking&&(document.hidden||document.querySelector('dialog[open]')))this.cancelCallback();

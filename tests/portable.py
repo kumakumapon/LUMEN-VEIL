@@ -55,7 +55,10 @@ with sync_playwright() as p:
     page.wait_for_function("window.cues.includes('bump')",timeout=5000)
     page.keyboard.up('d')
     assert .35 < float(canvas.get_attribute('data-player-x')) < .39
+    # At the wall the letter is already in reach. Wait for Phaser to process
+    # the new pointer event before relying on proximity from the next walk.
     tap(.31,.61)
+    expect(canvas).to_have_attribute('data-selected-site','letter')
     expect(page.locator('#btn-interact')).to_have_attribute('data-target-id','letter')
     assert page.evaluate('!document.documentElement.dataset.lastHotspot')
     page.keyboard.press('e')
@@ -63,6 +66,7 @@ with sync_playwright() as p:
     page.keyboard.press('e')
     page.wait_for_function("document.documentElement.dataset.hotspotSeq==='2'",timeout=5000)
     tap(.65,.62)
+    expect(canvas).to_have_attribute('data-selected-site','sena')
     expect(page.locator('#btn-interact')).to_have_attribute('data-target-id','sena',timeout=15000)
     page.keyboard.press('e')
     expect(page.locator('.conversation')).to_be_visible()

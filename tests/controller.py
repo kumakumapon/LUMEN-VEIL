@@ -45,6 +45,17 @@ with sync_playwright() as p:
     press(9)
     press(1)
     expect(flight).to_be_hidden()
+    press(13)
+    assert focused()=="title-tide"
+    press(0)
+    press(15)
+    press(0)
+    expect(page.locator(".sea-life")).to_contain_text("2手")
+    press(2)
+    expect(page.locator(".sea-life")).to_contain_text("1手")
+    press(1)
+    press(12)
+    assert focused()=="title-flight"
     press(12)
     press(0)
     expect(page.locator("#overlay")).to_be_visible()

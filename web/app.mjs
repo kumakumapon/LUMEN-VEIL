@@ -1,13 +1,16 @@
+import {installArchive} from './archive.mjs';
+import {installTide} from './tide.mjs';
+import {unlock} from './awards.mjs';
 import {installFlight} from './flight.mjs';
 import { assetUrl } from './asset-url.mjs';
 import { chartPanel } from './sky-chart.mjs';
 import { AREAS, HOTSPOTS, PARTY, nextGoal, objective, newGame, interact, activeHero, battleAction, retryBattle, startTrial } from './model.mjs';
 import {MEMORIES,OPENING,STORY_DIALOGUES} from './story.mjs';
-import { saveGame, loadGame } from './save.mjs';
+import { loadGame } from './save.mjs';
 import { EQUIPMENT, NPC_DIALOGUES, equipItem, findTreasure, freshProgress, grantVictory, levelForXp, statsFor, visit } from './expansion.mjs';
-import { saveProgress, loadProgress, importAdventure, exportAdventure } from './expansion-save.mjs';
+import { loadProgress, importAdventure, exportAdventure } from './expansion-save.mjs';
 import { QUESTS, SHOP, freshLiving, acceptQuest, claimQuest, questStatus, buyItem, tacticalIntent } from './living.mjs';
-import { saveLiving, loadLiving } from './living-save.mjs';
+import { loadLiving } from './living-save.mjs';
 import { setDialoguePortrait } from './dialogue-art.mjs';
 import { dialogueMood, dialogueCue } from './experience.mjs';
 const $ = id => document.getElementById(id);
@@ -53,8 +56,8 @@ async function checkpoint() {
   if (!state) return;
   const current = structuredClone(state);
   try {
-    const currentProgress = progress, currentLiving=living;
-    saveQueue = saveQueue.catch(() => {}).then(async () => { await saveGame(current); await saveProgress(currentProgress); await saveLiving(currentLiving); });
+    const data=exportAdventure(current,progress,living);
+    saveQueue=saveQueue.catch(()=>{}).then(()=>importAdventure(data));
     await saveQueue; saved = true; notice('記憶を保存しました。');
   }
   catch (e) { notice(`保存できません：${e?.message || '不明なエラー'}`, true); }
@@ -141,6 +144,7 @@ function render() {
   switchScreen(state.phase);
   renderButtons();
   if (state.phase === 'ending') {
+    unlock('LV_DEPART');
     $('ending-screen').classList.toggle('beacon',!!state.flags.chart);
     text('ending-title',state.flags.chart?'おかえり、ミラ。':'名前は、まだここに。');
     text('ending-copy', living.memory.choice==='harbor'?'ミラの名前は港の灯に残った。あの光がある限り、帰る場所を忘れない。':living.memory.choice==='letter'?'ミラへの手紙を胸に、ノエルは次の空へ。今度こそ、この名前を届ける。':state.records.length === 2
@@ -296,6 +300,7 @@ function selectHotspot(id) {
   if(id==='chart' && state.area==='dock' && !state.flags.chart && state.records.length===2){
     modal('ミラの航路',chartPanel(()=>{
       $('overlay').close();
+      unlock('LV_LIGHTHOUSE');
       state={...state,flags:{...state.flags,chart:true},narrative:'リッツ「行こうよ、灯台へ。うちの船なら、雲の下まで降りられる」'};
       render();
       void checkpoint();
@@ -392,6 +397,7 @@ $('commands').addEventListener('click', event => {
   const finished=state.phase==='explore';
   const trial=!!before.battle.origin;
   const won=finished&&(!trial||!!state.trialRank);
+  if(won&&!trial&&before.battle.kind!=='boss')unlock('LV_WARDEN');
   if(won&&!trial)progress=grantVictory(progress,before.battle.kind);
 
   window.dispatchEvent(new CustomEvent('lv:combat', { detail: {
@@ -569,6 +575,7 @@ function openAdventureMenu(){
   }
   const actions=[
     ['btn-save','セーブする','現在の冒険をこの端末に保存'],
+    ['archive','旅の保管庫','手動保存・一括移行・実績'],
     ['btn-load','続きから','保存した冒険を再開'],
     ['btn-journal','冒険の記録','集めた記憶とセーブデータ'],
     ['btn-gear','装備・育成','仲間の装備とレベルを確認'],
@@ -711,3 +718,10 @@ persistSettings();
 render();
 installFlight(()=>state,()=>settings);
 document.documentElement.dataset.lumenReady = 'true';
+
+installTide();
+installArchive({modal,write:importAdventure,read:async()=>{
+  await saveQueue;
+  const s=state??await loadGame();
+  return s?JSON.parse(exportAdventure(s,state?progress:await loadProgress(),state?living:await loadLiving())):null;
+}});

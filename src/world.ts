@@ -46,7 +46,7 @@ export class WorldScene extends Phaser.Scene {
     return this.loadedAtlases.has(id)?(small?.215:.29):(small?.34:.44);
   }
   private avatarShadows: Phaser.GameObjects.Ellipse[] = [];
-  private npcActors: {sprite:Phaser.GameObjects.Sprite;tween:Phaser.Tweens.Tween;id:FieldActor;lastX:number}[] = [];
+  private npcActors: {sprite:Phaser.GameObjects.Sprite;tween:Phaser.Tweens.Tween;id:FieldActor;lastX:number;distance:number}[] = [];
   private foe: Phaser.GameObjects.Container | null = null;
   private battleActors: { heroId: string; sprite: Phaser.GameObjects.Sprite; ring: Phaser.GameObjects.Ellipse }[] = [];
   private labels:{name:Phaser.GameObjects.Text;y:number;opacity:number}[]=[];
@@ -268,10 +268,10 @@ export class WorldScene extends Phaser.Scene {
         if(!this.textures.exists(key))continue;
         const item=this.track(this.add.image(w*(center-range),h*alt,key).setDepth(.5));
         item.setScale(w*size/item.width);
-        item.setAlpha((night?.52:1)*(key==='sky-cloud'?.35:.82));
+        item.setAlpha((night?.52:1)*(key==='sky-cloud'?.32:.69));
+        if(!night&&key==='sky-ship')item.setTint(0xc1d6e3);
         if(night)item.setTint(0x779bdf);
-        this.tweens.add({targets:item,x:w*(center+range),duration,ease:'Sine.easeInOut',repeat:-1,yoyo:true,
-          flipX:key==='sky-ship'});
+        this.tweens.add({targets:item,x:w*(center+range),duration,ease:'Sine.easeInOut',repeat:-1,yoyo:true});
         this.tweens.add({targets:item,y:h*(alt+.018),duration:4400,ease:'Sine.easeInOut',repeat:-1,yoyo:true});
       }
     }
@@ -417,7 +417,7 @@ export class WorldScene extends Phaser.Scene {
       const targetX=Phaser.Math.Clamp(pos.x*w+(i%2?12:-12),25,w-25);
       const shadow=this.track(this.add.ellipse(sprite.x,sprite.y+3,28,7,0x07121c,.5).setDepth(2));
       const tween=this.tweens.add({targets:[sprite,shadow],x:targetX,duration:950+i*150,ease:'Sine.easeInOut',hold:2300,repeatDelay:3000,yoyo:true,repeat:-1,paused:this.reducesMotion});
-      this.npcActors.push({sprite,tween,id,lastX:sprite.x});
+      this.npcActors.push({sprite,tween,id,lastX:sprite.x,distance:0});
     }
     this.game.canvas.dataset.npcSkins=present.join(',');
   }
@@ -523,12 +523,12 @@ export class WorldScene extends Phaser.Scene {
     // Ground taps ALWAYS move. Interaction requires confirmation at the destination.
     this.animateWalk(Phaser.Math.Clamp(x,20,w-20),Phaser.Math.Clamp(y,h*.39,h*.82));
   }
-  private setFieldFrame(sprite:Phaser.GameObjects.Sprite,id:string,time:number,moving:boolean,dx=0,dy=0):void {
+  private setFieldFrame(sprite:Phaser.GameObjects.Sprite,id:string,distance:number,moving:boolean,dx=0,dy=0):void {
     const last=this.facingBySprite.get(sprite)??'down';
     const facing=facingFromDelta(dx,dy,last);
     this.facingBySprite.set(sprite,facing);
     const member=this.avatars.indexOf(sprite);
-    const phase=member>=0?this.stride/(this.scale.width<550?15:23.5)+member*.63:time/180;
+    const phase=member>=0?this.stride/(this.scale.width<550?15:23.5)+member*.63:distance/Math.max(5,sprite.displayHeight*.055);
     const sideways=(facing==='left'||facing==='right')&&this.paintedAtlases.has(id as FieldActor);
     // Side views have a second extended stride at frame 2. Pass feet
     // beneath the hips between contacts, rather than sliding both boots.
@@ -550,7 +550,7 @@ export class WorldScene extends Phaser.Scene {
     const previous=this.stride;
     this.stride+=travel;
     if(Math.floor(previous/spacing)!==Math.floor(this.stride/spacing))this.playCue('step');
-    this.setFieldFrame(lead,'noel',time,true,dx,dy);
+    this.setFieldFrame(lead,'noel',0,true,dx,dy);
     if(!this.trail.length||Math.hypot(lead.x-this.trail[0].x,lead.y-this.trail[0].y)>2)
       this.trail.unshift({x:lead.x,y:lead.y});
     let distance=0,index=1;
@@ -690,7 +690,8 @@ export class WorldScene extends Phaser.Scene {
     for(const npc of this.npcActors){
       if(pauseNpc)npc.tween.pause();else npc.tween.resume();
       const dx=npc.sprite.x-npc.lastX;
-      this.setFieldFrame(npc.sprite,npc.id,time,!pauseNpc&&Math.abs(dx)>.04,dx,0);
+      npc.distance+=Math.abs(dx);
+      this.setFieldFrame(npc.sprite,npc.id,npc.distance,!pauseNpc&&Math.abs(dx)>.005,dx,0);
       npc.lastX=npc.sprite.x;
     }
     if(this.isWalking||document.hidden||document.querySelector('dialog[open]')){
@@ -713,7 +714,7 @@ export class WorldScene extends Phaser.Scene {
       else if(walkable(this.state.area,nx/this.scale.width,lead.y/this.scale.height))lead.x=nx;
       else if(walkable(this.state.area,lead.x/this.scale.width,ny/this.scale.height))lead.y=ny;
       if(Math.hypot(lead.x-oldX,lead.y-oldY)<.01){
-        this.setFieldFrame(lead,'noel',time,false,vx,vy);
+        this.setFieldFrame(lead,'noel',0,false,vx,vy);
         if(time-this.lastBump>500)this.playCue('bump');
         this.lastBump=time;
       }else this.advanceParty(oldX,oldY,time);

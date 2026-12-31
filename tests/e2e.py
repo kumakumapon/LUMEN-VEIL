@@ -29,7 +29,7 @@ def solve(page,index):
     conversations(page)
 
 def layout(page,name):
-    for width,height in [(320,640),(390,844),(768,1024),(1440,900)]:
+    for width,height in [(320,640),(390,844),(768,1024),(1280,800),(1440,900)]:
         page.set_viewport_size({'width':width,'height':height});page.wait_for_timeout(220)
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth+1')
         assert page.evaluate('document.documentElement.scrollHeight <= innerHeight+1'),f'{name} page scroll at {width}'
@@ -148,7 +148,7 @@ with sync_playwright() as p:
     approach(page,'escape');page.locator('[data-memory-choice="letter"]').click()
     expect(page.locator('#ending-copy')).to_contain_text('ミラへの手紙')
     assert not failures,failures
-    print('PASS: four viewports, approach/confirm, story and all memory puzzles, extra-action combat, save/resume, ending choice and JSON export')
+    print('PASS: five viewports, approach/confirm, story and all memory puzzles, extra-action combat, save/resume, ending choice and JSON export')
     # A failed art request must fall back to procedural walking sprites.
     fallback=browser.new_page(viewport={'width':1024,'height':768})
     fallback.route('**/sprites/noel.webp',lambda route:route.abort())

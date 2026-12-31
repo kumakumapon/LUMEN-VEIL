@@ -92,9 +92,9 @@ const said = (s, narrative) => ({ ...s, narrative });
 const flag = (s, name, narrative) => said({ ...s, flags: { ...s.flags, [name]: true } }, narrative);
 const record = (s, id, narrative) => said({ ...s, records: s.records.includes(id) ? s.records : [...s.records, id] }, narrative);
 const move = (s, area, narrative) => said({ ...s, area }, narrative);
-const spawn = (s, kind, restored=false) => {
+const spawn = (s, kind, restored=false, trial=false) => {
   const boss = kind === 'boss';
-  const hp=boss?({easy:270,normal:340,hard:480}[s.difficulty]??340):140;
+  const hp=boss?({easy:270,normal:390,hard:trial?480:590}[s.difficulty]??340):140;
   return {
     ...s, phase: 'battle', resonance:restored?Math.min(100,s.resonance+40):s.resonance,
     battle: {
@@ -113,7 +113,7 @@ const spawn = (s, kind, restored=false) => {
 export function startTrial(state) {
   if (state.phase !== 'explore' || state.area !== 'vault' || !state.flags.boss) return state;
   const party = PARTY.map(hero => ({...hero, hp:hero.maxHp, mp:hero.maxMp}));
-  const trial = spawn({...state, party, resonance:0, difficulty:'hard'}, 'boss');
+  const trial = spawn({...state, party, resonance:0, difficulty:'hard'}, 'boss',false,true);
   Object.assign(trial.battle, {
     origin:{...state,trialRank:undefined}, name:'忘鐘・残影', log:'十二手以内に忘鐘を止めよう。六手目の共鳴鐘撃に注意。'
   });

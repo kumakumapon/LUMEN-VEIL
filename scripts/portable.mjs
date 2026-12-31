@@ -2,14 +2,14 @@
 // and bundle the deferred app and Phaser imports without cross-file modules.
 import { build } from 'esbuild';
 import { readFileSync, readdirSync, writeFileSync, mkdirSync } from 'node:fs';
-import { extname } from 'node:path';
+import { extname, sep } from 'node:path';
 
 const read = path => readFileSync(path, 'utf8');
 const files = {};
 const types = {'.webp':'image/webp','.avif':'image/avif','.svg':'image/svg+xml','.woff2':'font/woff2'};
 for(const path of readdirSync('dist/assets',{recursive:true})){
   const mime=types[extname(path)];
-  if(mime)files[path]='data:'+mime+';base64,'+readFileSync('dist/assets/'+path).toString('base64');
+  if(mime)files[path.split(sep).join('/')] ='data:'+mime+';base64,'+readFileSync('dist/assets/'+path).toString('base64');
 }
 const result = await build({
   entryPoints:['src/main.ts'], format:'esm', bundle:true, write:false, minify:true,
